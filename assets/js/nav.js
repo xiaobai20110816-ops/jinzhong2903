@@ -1355,15 +1355,14 @@ window.C103Editor = (function () {
    3) 每台设备对同一个版本只弹一次,靠 localStorage 记住
    ============================================================ */
 
-const SPLASH_VERSION = "2026-10-25-1";
-const SPLASH_DATE = "2026.10.25";
-const SPLASH_TITLE = "103 纪事 · 本次更新";
-const SPLASH_LEAD = "能 @ 人了，能关注了，还能把 AI 助手叫进评论区。";
+const SPLASH_VERSION = "2026-11-21-1";
+const SPLASH_DATE = "2026.11.21";
+const SPLASH_TITLE = "103 班 · 本次更新";
+const SPLASH_LEAD = "班名换成了「素养领军班」，全站的称呼都同步了。";
 const SPLASH_NOTES = [
-  "@ 一下就能叫人：打出 @ 弹出候选，关注的人排最前面",
-  "个人主页可以关注同学，关注数和粉丝数都在资料卡上",
-  "评论里 @AI助手：它会回答问题，也会点评照片和视频",
-  "相册和视频的评论框里都有提示，直接叫它就行",
+  "站点名称统一为「103 班 · 素养领军班」",
+  "登录 / 注册流程做了加固，后续可开启人机验证",
+  "管理后台的代码规模统计重新校准",
 ];
 const SPLASH_KEY = "class103-splash-" + SPLASH_VERSION;
 
