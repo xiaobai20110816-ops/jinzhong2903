@@ -75,7 +75,20 @@ const SKINS = [
   { id: "aurora", name: "极光", dots: ["#3fd8e8", "#7c8cff"] },
   { id: "rose", name: "蔷薇", dots: ["#ff7aa8", "#ffb37a"] },
   { id: "forest", name: "松林", dots: ["#4be3a0", "#ffd166"] },
+  { id: "swarm", name: "黑绿科技", dots: ["#00ff88", "#00d6ff"] },
 ];
+
+/* 光标群:移植 swarm-cursors 的集群思路,多个光标追着鼠标成群移动。
+   默认关闭,外观面板里手动开启;触屏设备 / 系统开了减少动效时不启用。 */
+const SWARM_KEY = "class103-swarm";
+function readSwarmPref() {
+  try { return localStorage.getItem(SWARM_KEY) === "1"; } catch (e) { return false; }
+}
+function canRunSwarm() {
+  if (!window.matchMedia) return false;
+  return window.matchMedia("(hover: hover) and (pointer: fine)").matches
+    && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 function readTheme() {
   return document.documentElement.dataset.theme === "light" ? "light" : "dark";
@@ -103,6 +116,191 @@ function applySkin(id) {
   if (skin === "classic") document.documentElement.removeAttribute("data-skin");
   else document.documentElement.dataset.skin = skin;
   try { localStorage.setItem(SKIN_KEY, skin); } catch (e) { /* 忽略 */ }
+}
+
+/* ============================================================
+   光标群画布:一只 canvas,9 个光标粒子
+   每个粒子 = 围绕鼠标公转的目标点 + 弹簧追随 + 互相分离,
+   这是 swarm-cursors 里集群(flocking)的最小可用版本。
+   只在开启时创建舞台,关闭即停帧、清空,不留常驻循环。
+   ============================================================ */
+function createSwarmLayer() {
+  const COLORS = ["#00ff88", "#4dffb8", "#00d6ff", "#9bff5e"];
+  const N = 9;
+  let canvas = null, ctx = null, raf = 0, running = false;
+  let W = 0, H = 0, dpr = 1, last = 0;
+  let mx = 0, my = 0, hasPointer = false;
+  const agents = [];
+  for (let i = 0; i < N; i++) {
+    agents.push({
+      x: 0, y: 0, vx: 0, vy: 0,
+      ang: (i / N) * Math.PI * 2,
+      rad: 20 + (i % 4) * 10,
+      spin: 0.4 + (i % 3) * 0.16,
+      size: 9 + (i % 3) * 2.2,
+      color: COLORS[i % COLORS.length],
+      px: 0, py: 0, drew: false,
+    });
+  }
+
+  function resize() {
+    if (!canvas) return;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function onMove(e) {
+    mx = e.clientX;
+    my = e.clientY;
+    if (!hasPointer) {
+      hasPointer = true;
+      // 第一次出现时直接从鼠标位置散开,不要从左上角飞过来
+      agents.forEach((a, i) => {
+        a.x = mx + Math.cos((i / N) * Math.PI * 2) * a.rad;
+        a.y = my + Math.sin((i / N) * Math.PI * 2) * a.rad;
+        a.vx = a.vy = 0;
+        a.drew = false;
+      });
+    }
+  }
+  function onLeave() { hasPointer = false; }
+  function onVisibility() {
+    if (!canvas) return;
+    if (document.hidden) stop();
+    else if (running === false && readSwarmPref()) start();
+  }
+
+  function drawAgent(a) {
+    const s = a.size / 13;
+    ctx.globalAlpha = 0.9;
+    ctx.shadowColor = a.color;
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = "rgba(3, 12, 8, 0.72)";
+    ctx.strokeStyle = a.color;
+    ctx.lineWidth = 1.4 / Math.max(s, 0.6);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 17);
+    ctx.lineTo(4.6, 12.9);
+    ctx.lineTo(7.6, 19.4);
+    ctx.lineTo(10.2, 18.2);
+    ctx.lineTo(7.2, 11.8);
+    ctx.lineTo(13, 11.6);
+    ctx.closePath();
+    ctx.save();
+    ctx.translate(a.x, a.y);
+    ctx.scale(s, s);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    ctx.shadowBlur = 0;
+  }
+
+  function tick(now) {
+    if (!running) return;
+    const dt = Math.min((now - last) / 16.667, 3) || 1;
+    last = now;
+    ctx.clearRect(0, 0, W, H);
+    if (!hasPointer) { raf = requestAnimationFrame(tick); return; }
+
+    const t = now / 1000;
+    for (let i = 0; i < N; i++) {
+      const a = agents[i];
+      const ang = a.ang + t * a.spin * 0.55;
+      const tx = mx + Math.cos(ang) * a.rad;
+      const ty = my + Math.sin(ang) * a.rad;
+      a.vx += (tx - a.x) * 0.055 * dt;
+      a.vy += (ty - a.y) * 0.055 * dt;
+      // 分离:别叠在一起
+      for (let j = 0; j < N; j++) {
+        if (j === i) continue;
+        const b = agents[j];
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > 0.01 && d2 < 1000) {
+          const f = ((1000 - d2) / 1000) * 0.9 * dt / Math.sqrt(d2);
+          a.vx += dx * f;
+          a.vy += dy * f;
+        }
+      }
+      const damp = Math.pow(0.86, dt);
+      a.vx *= damp;
+      a.vy *= damp;
+      a.x += a.vx * dt;
+      a.y += a.vy * dt;
+    }
+
+    // 先拖尾后光标,光标压在线头上
+    ctx.lineCap = "round";
+    for (const a of agents) {
+      if (a.drew) {
+        ctx.globalAlpha = 0.16;
+        ctx.strokeStyle = a.color;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(a.px, a.py);
+        ctx.lineTo(a.x, a.y);
+        ctx.stroke();
+      }
+      a.px = a.x;
+      a.py = a.y;
+      a.drew = true;
+    }
+    for (const a of agents) drawAgent(a);
+    ctx.globalAlpha = 1;
+    raf = requestAnimationFrame(tick);
+  }
+
+  function start() {
+    if (running || !canvas || document.hidden) return;
+    running = true;
+    last = performance.now();
+    raf = requestAnimationFrame(tick);
+  }
+  function stop() {
+    running = false;
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  }
+
+  function enable() {
+    if (!canRunSwarm()) return;
+    if (!canvas) {
+      canvas = document.createElement("canvas");
+      canvas.className = "swarm-layer";
+      canvas.setAttribute("aria-hidden", "true");
+      document.body.appendChild(canvas);
+      ctx = canvas.getContext("2d");
+      resize();
+      window.addEventListener("resize", resize, { passive: true });
+      window.addEventListener("pointermove", onMove, { passive: true });
+      document.addEventListener("mouseleave", onLeave);
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+    start();
+  }
+
+  function disable() {
+    stop();
+    hasPointer = false;
+    if (ctx && canvas) ctx.clearRect(0, 0, W, H);
+    if (canvas) {
+      window.removeEventListener("resize", resize);
+      window.removeEventListener("pointermove", onMove);
+      document.removeEventListener("mouseleave", onLeave);
+      document.removeEventListener("visibilitychange", onVisibility);
+      canvas.remove();
+      canvas = null;
+      ctx = null;
+    }
+  }
+
+  return { enable, disable };
 }
 
 /* ============================================================
@@ -1355,14 +1553,14 @@ window.C103Editor = (function () {
    3) 每台设备对同一个版本只弹一次,靠 localStorage 记住
    ============================================================ */
 
-const SPLASH_VERSION = "2026-11-21-1";
-const SPLASH_DATE = "2026.11.21";
+const SPLASH_VERSION = "2026-11-28-1";
+const SPLASH_DATE = "2026.11.28";
 const SPLASH_TITLE = "103 班 · 本次更新";
-const SPLASH_LEAD = "班名换成了「素养领军班」，全站的称呼都同步了。";
+const SPLASH_LEAD = "新皮肤「黑绿科技」上线，外观面板里还多了一个光标群开关。";
 const SPLASH_NOTES = [
-  "站点名称统一为「103 班 · 素养领军班」",
-  "登录 / 注册流程做了加固，后续可开启人机验证",
-  "管理后台的代码规模统计重新校准",
+  "新增第 5 套主题色「黑绿科技」：石墨黑 + 荧光绿，硬边网格，不启用液态玻璃",
+  "外观面板新增「光标群」开关：多个光标成群跟随鼠标，默认关闭",
+  "光标群仅桌面端运行，系统开启减少动效或切到后台标签页时自动停下",
 ];
 const SPLASH_KEY = "class103-splash-" + SPLASH_VERSION;
 
@@ -1876,7 +2074,11 @@ document.addEventListener("DOMContentLoaded", () => {
         <span class="ap-skin-name">${s.name}</span>
       </button>`
     ).join("")}</div>
-    <p class="ap-hint">主题色只换点缀与氛围柔光，版式不变</p>`;
+    <p class="ap-hint">主题色与材质，版式不变</p>
+    <div class="ap-switch">
+      <span class="ap-switch-label"><b>光标群</b><small>多个光标跟随鼠标，仅桌面端</small></span>
+      <button type="button" class="ap-toggle" id="ap-swarm" role="switch" aria-checked="false" aria-label="光标群"><i></i></button>
+    </div>`;
   document.body.appendChild(appear);
 
   const syncAppear = () => {
@@ -1915,6 +2117,26 @@ document.addEventListener("DOMContentLoaded", () => {
   appear.querySelectorAll("[data-skin-opt]").forEach((b) => {
     b.addEventListener("click", () => { applySkin(b.dataset.skinOpt); syncAppear(); });
   });
+
+  // ---- 光标群开关(外观面板) ----
+  const swarmCtl = createSwarmLayer();
+  const swarmBtn = appear.querySelector("#ap-swarm");
+  const syncSwarmBtn = () => {
+    const on = readSwarmPref();
+    swarmBtn.classList.toggle("on", on);
+    swarmBtn.setAttribute("aria-checked", on ? "true" : "false");
+  };
+  syncSwarmBtn();
+  if (readSwarmPref()) swarmCtl.enable();
+  swarmBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const next = !readSwarmPref();
+    try { localStorage.setItem(SWARM_KEY, next ? "1" : "0"); } catch (err) { /* 忽略 */ }
+    syncSwarmBtn();
+    if (next) swarmCtl.enable();
+    else swarmCtl.disable();
+  });
+
   document.addEventListener("click", (e) => {
     if (appear.hidden) return;
     if (appear.contains(e.target) || e.target === themeBtn || themeBtn.contains(e.target)) return;

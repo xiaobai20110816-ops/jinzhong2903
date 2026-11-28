@@ -207,6 +207,92 @@
   --frost-5: rgba(90, 170, 255, 0.24);
 }
 
+/* ---- 黑绿科技:石墨黑 + 荧光绿,硬边直角、网格底纹,不用液态玻璃 ---- */
+:root[data-skin="swarm"]:not([data-theme="light"]) {
+  --bg0: #030906;
+  --bg1: #06120d;
+  --bg2: #0a1d15;
+  --text: #d9ffe9;
+  --muted: #7ea694;
+  --faint: #4e7060;
+  --gold: #00ff88;
+  --gold-2: #35d6ff;
+  --gold-soft: rgba(0, 255, 136, 0.12);
+  --gold-line: rgba(0, 255, 136, 0.34);
+  --line: rgba(0, 255, 136, 0.14);
+  --chip: rgba(0, 255, 136, 0.06);
+  --frost-1: rgba(0, 255, 136, 0.12);
+  --frost-2: rgba(0, 214, 255, 0.09);
+  --frost-3: rgba(0, 255, 170, 0.06);
+  --frost-4: rgba(80, 255, 190, 0.05);
+  --frost-5: rgba(0, 140, 255, 0.07);
+  --grain: 0;
+  --radius: 10px;
+  --glass-bg: rgba(4, 16, 11, 0.94);
+  --nav-solid: rgba(3, 10, 7, 0.97);
+  --glass-brd: rgba(0, 255, 136, 0.26);
+  --glass-hi: rgba(0, 255, 136, 0.16);
+  --glass-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+  --glass-sheen: none;
+  --glass-surface: var(--glass-bg);
+  --glass-rim: inset 0 0 0 1px rgba(0, 255, 136, 0.12), 0 12px 34px rgba(0, 0, 0, 0.55);
+  --shadow: 0 0 0 1px rgba(0, 255, 136, 0.10), 0 16px 40px rgba(0, 0, 0, 0.6);
+}
+:root[data-theme="light"][data-skin="swarm"] {
+  --bg0: #eef7f1;
+  --bg1: #ffffff;
+  --bg2: #e2f0e8;
+  --text: #06231a;
+  --muted: #48695a;
+  --faint: #7b9689;
+  --gold: #008a4e;
+  --gold-2: #006f9e;
+  --gold-soft: rgba(0, 138, 78, 0.10);
+  --gold-line: rgba(0, 138, 78, 0.26);
+  --line: rgba(0, 138, 78, 0.16);
+  --chip: rgba(0, 138, 78, 0.05);
+  --frost-1: rgba(0, 200, 120, 0.20);
+  --frost-2: rgba(0, 170, 220, 0.16);
+  --frost-3: rgba(0, 190, 140, 0.14);
+  --frost-4: rgba(90, 220, 160, 0.12);
+  --frost-5: rgba(70, 160, 240, 0.12);
+  --grain: 0;
+  --radius: 10px;
+  --glass-bg: rgba(255, 255, 255, 0.95);
+  --nav-solid: rgba(255, 255, 255, 0.97);
+  --glass-brd: rgba(0, 138, 78, 0.22);
+  --glass-hi: rgba(255, 255, 255, 0.9);
+  --glass-shadow: 0 12px 30px rgba(6, 35, 26, 0.12);
+  --glass-sheen: none;
+  --glass-surface: var(--glass-bg);
+  --glass-rim: inset 0 0 0 1px rgba(0, 138, 78, 0.10), 0 12px 30px rgba(6, 35, 26, 0.12);
+  --shadow: 0 0 0 1px rgba(0, 138, 78, 0.10), 0 16px 36px rgba(6, 35, 26, 0.14);
+}
+
+/* 黑绿科技:彻底不启用液态玻璃(模糊/掠光/内高光全部失效) */
+:root[data-skin="swarm"] *,
+:root[data-skin="swarm"] *::before,
+:root[data-skin="swarm"] *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* 用网格底纹顶替原来的磨砂颗粒 */
+:root[data-skin="swarm"] body::after {
+  opacity: 0.55;
+  background-image:
+    linear-gradient(rgba(0, 255, 136, 0.075) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 255, 136, 0.075) 1px, transparent 1px);
+  background-size: 46px 46px;
+  -webkit-mask-image: radial-gradient(120% 90% at 50% 0%, #000 0%, transparent 78%);
+  mask-image: radial-gradient(120% 90% at 50% 0%, #000 0%, transparent 78%);
+}
+:root[data-theme="light"][data-skin="swarm"] body::after {
+  background-image:
+    linear-gradient(rgba(0, 138, 78, 0.10) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 138, 78, 0.10) 1px, transparent 1px);
+}
+
 /* 实名蓝钩:全站统一尺寸,跟在名字后面 */
 .nick-check {
   width: 0.95em;
@@ -771,4 +857,17 @@ ul { list-style: none; }
 
 @media (max-width: 620px) {
   .notif-panel { top: 68px; right: 12px; }
+}
+
+/* ============================================================
+   光标群画布:铺满视口、只负责画,不吃点击
+   层级压在日常内容之上、导航(200)之下,不挡任何操作
+   ============================================================ */
+.swarm-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
