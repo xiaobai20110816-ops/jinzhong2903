@@ -1,0 +1,3 @@
+# Trae 本地工具产物（不参与部署）
+.trae/
+.trae-html-share-packages/

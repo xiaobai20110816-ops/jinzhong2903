@@ -65,10 +65,10 @@ function buildSubnav(current, hash) {
 
 // 主题存在 localStorage:dark(默认) / light
 const THEME_KEY = "class103-theme";
-const THEME_COLORS = { dark: "#070b14", light: "#f4f6fa" };
 
 /* 皮肤:只换「点缀色 + 氛围柔光」,版式完全不动。
-   classic 是默认色(不写 data-skin 属性),其余三套覆盖在 base.css 里 */
+   classic 是默认色(不写 data-skin 属性),其余四套覆盖在 base.css 里;
+   其中 swarm(黑绿科技)另有一套完整 UI 重写,放在 skin-hacker.css */
 const SKIN_KEY = "class103-skin";
 const SKINS = [
   { id: "classic", name: "鎏金", dots: ["#f0b90b", "#ff8a00"] },
@@ -76,18 +76,141 @@ const SKINS = [
   { id: "rose", name: "蔷薇", dots: ["#ff7aa8", "#ffb37a"] },
   { id: "forest", name: "松林", dots: ["#4be3a0", "#ffd166"] },
   { id: "swarm", name: "黑绿科技", dots: ["#00ff88", "#00d6ff"] },
+  // 「重建」不是换色：选中后进入光标群重建模式（划到哪建到哪），再选任意配色即退出
+  { id: "rebuild", name: "重建", dots: ["#e6e6e6", "#8a8a8a"], effect: true },
 ];
 
-/* 光标群:移植 swarm-cursors 的集群思路,多个光标追着鼠标成群移动。
-   默认关闭,外观面板里手动开启;触屏设备 / 系统开了减少动效时不启用。 */
+/* 光标群重建模式:一旦开启,标记存进 localStorage,之后进任何页面都自动重建。
+   关闭时清掉标记,并让现场光标从左右两侧飞出收场。 */
 const SWARM_KEY = "class103-swarm";
-function readSwarmPref() {
+function readSwarmMode() {
   try { return localStorage.getItem(SWARM_KEY) === "1"; } catch (e) { return false; }
 }
-function canRunSwarm() {
-  if (!window.matchMedia) return false;
-  return window.matchMedia("(hover: hover) and (pointer: fine)").matches
-    && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/* localStorage 在隐私模式/部分内嵌浏览器里会抛错，导致读不到标记 →
+   "开了就关不掉"。这里用内存状态 + 页面上的盖层作为真实开关依据。 */
+let swarmOn = readSwarmMode();
+function isSwarmOn() {
+  return swarmOn || !!document.querySelector("[data-swarm-rebuild]");
+}
+function setSwarmMode(on) {
+  swarmOn = !!on;
+  try {
+    if (on) localStorage.setItem(SWARM_KEY, "1");
+    else localStorage.removeItem(SWARM_KEY);
+  } catch (e) { /* 隐私模式下忽略 */ }
+  // 让导航条/外观面板浮到重建盖层之上，保证建造过程中也能操作 UI
+  if (on) {
+    document.documentElement.dataset.rebuild = "1";
+  } else {
+    // 等光标飞出 + 盖层淡出走完(约 1.6s)再撤掉抬高层，过程中导航条不会突然被吞掉
+    setTimeout(() => {
+      if (!readSwarmMode()) document.documentElement.removeAttribute("data-rebuild");
+    }, 1700);
+  }
+}
+
+/* 光标群重建:按需加载 swarm-cursors 的引擎,让一群光标把当前页面重新"画"一遍。
+   站内没有扩展上下文,这里用一层深 Proxy 伪造 chrome.runtime,
+   让引擎以为自己在扩展里跑(截图拿不到时它自带占位图兜底)。 */
+let swarmLoading = false;
+
+function fakeChrome() {
+  const chain = () => {
+    const fn = function (...args) {
+      const cb = args.find((a) => typeof a === "function");
+      if (cb) setTimeout(() => cb(true), 0);
+      return Promise.resolve(true);
+    };
+    return new Proxy(fn, {
+      get(t, k) {
+        if (k in t) return t[k];
+        if (k === "lastError" || k === "message") return undefined;
+        return chain();
+      },
+    });
+  };
+  return chain();
+}
+
+function launchSwarmRebuild() {
+  if (window.__swarmRebuild) {
+    // 已经注入过：确保它处于运行状态（start 内部会判重）
+    try { window.__swarmRebuild.start(); } catch (e) { /* 忽略 */ }
+    return;
+  }
+  if (swarmLoading) return;
+  swarmLoading = true;
+
+  const hasReal = window.chrome && window.chrome.runtime
+    && typeof window.chrome.runtime.sendMessage === "function";
+  if (!hasReal) {
+    const fake = fakeChrome();
+    let ok = false;
+    try { window.chrome = fake; ok = !!(window.chrome && window.chrome.runtime); } catch (e) { ok = false; }
+    if (!ok) {
+      try { window.chrome.runtime = fake; } catch (e) { /* 忽略 */ }
+    }
+  }
+
+  const s = document.createElement("script");
+  s.src = "assets/js/swarm.js?v=" + SPLASH_VERSION;
+  s.async = true;
+  s.onload = () => { swarmLoading = false; };
+  s.onerror = () => {
+    swarmLoading = false;
+    console.warn("[swarm] assets/js/swarm.js 加载失败");
+  };
+
+  // 覆盖层是不透明的：先暂停正在播的视频、停掉数字雨，省得后台空转
+  const paused = [];
+  document.querySelectorAll("video").forEach((v) => {
+    if (!v.paused) {
+      paused.push(v);
+      try { v.pause(); } catch (e) { /* 忽略 */ }
+    }
+  });
+  stopMatrix();
+
+  // 等覆盖层出现、再等它被移除，之后恢复视频与数字雨
+  let seenOverlay = false;
+  let ticks = 0;
+  const watcher = setInterval(() => {
+    ticks++;
+    if (document.querySelector("[data-swarm-rebuild]")) { seenOverlay = true; return; }
+    if (!seenOverlay) {
+      if (ticks > 40) clearInterval(watcher);
+      return;
+    }
+    clearInterval(watcher);
+    paused.forEach((v) => { try { v.play().catch(() => {}); } catch (e) { /* 忽略 */ } });
+    syncMatrixRain();
+  }, 400);
+
+  document.head.appendChild(s);
+}
+
+/* 关闭重建：让现场光标从左右两侧飞出后收起盖层（stop(true) 就是"离开"收场） */
+function stopSwarmRebuild() {
+  if (window.__swarmRebuild) {
+    try { window.__swarmRebuild.stop(true); } catch (e) { /* 忽略 */ }
+  }
+  // 兜底：万一动画没走完或中途报错，2.2s 后强制撤掉盖层与抬高层，避免页面被卡住
+  setTimeout(() => {
+    if (swarmOn) return; // 期间又重新开了，就别清
+    document.querySelectorAll("[data-swarm-rebuild]").forEach((n) => n.remove());
+    document.documentElement.removeAttribute("data-rebuild");
+  }, 2200);
+}
+
+/* 切换重建模式：开→注入并常驻；关→光标左右飞出收起 */
+function toggleSwarmRebuild() {
+  if (isSwarmOn()) {
+    setSwarmMode(false);
+    stopSwarmRebuild();
+  } else {
+    setSwarmMode(true);
+    launchSwarmRebuild();
+  }
 }
 
 function readTheme() {
@@ -99,9 +222,9 @@ function applyTheme(theme) {
   if (theme === "light") document.documentElement.dataset.theme = "light";
   else document.documentElement.removeAttribute("data-theme");
 
-  // 手机浏览器地址栏跟着变色
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", THEME_COLORS[theme]);
+  // 手机浏览器地址栏跟着变色(会顺带考虑当前皮肤)
+  syncThemeColor();
+  syncMatrixRain();
 
   try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* 隐私模式下忽略 */ }
 }
@@ -115,192 +238,109 @@ function applySkin(id) {
   const skin = SKINS.some((x) => x.id === id) ? id : "classic";
   if (skin === "classic") document.documentElement.removeAttribute("data-skin");
   else document.documentElement.dataset.skin = skin;
+  syncThemeColor();
+  syncMatrixRain();
   try { localStorage.setItem(SKIN_KEY, skin); } catch (e) { /* 忽略 */ }
 }
 
 /* ============================================================
-   光标群画布:一只 canvas,9 个光标粒子
-   每个粒子 = 围绕鼠标公转的目标点 + 弹簧追随 + 互相分离,
-   这是 swarm-cursors 里集群(flocking)的最小可用版本。
-   只在开启时创建舞台,关闭即停帧、清空,不留常驻循环。
+   数字雨:只在「黑绿科技 + 深色 + 桌面细指针 + 未开减少动效」时运行
+   约 15fps、DPR 上限 1.5、后台标签页自动停帧,只画字符不动布局。
    ============================================================ */
-function createSwarmLayer() {
-  const COLORS = ["#00ff88", "#4dffb8", "#00d6ff", "#9bff5e"];
-  const N = 9;
-  let canvas = null, ctx = null, raf = 0, running = false;
-  let W = 0, H = 0, dpr = 1, last = 0;
-  let mx = 0, my = 0, hasPointer = false;
-  const agents = [];
-  for (let i = 0; i < N; i++) {
-    agents.push({
-      x: 0, y: 0, vx: 0, vy: 0,
-      ang: (i / N) * Math.PI * 2,
-      rad: 20 + (i % 4) * 10,
-      spin: 0.4 + (i % 3) * 0.16,
-      size: 9 + (i % 3) * 2.2,
-      color: COLORS[i % COLORS.length],
-      px: 0, py: 0, drew: false,
-    });
-  }
+const MATRIX_CHARS = "01ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿ#$%&*+<=>?@[]{}";
+let matrixStop = null;
 
-  function resize() {
-    if (!canvas) return;
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+function canRunMatrix() {
+  if (!window.matchMedia) return false;
+  const root = document.documentElement;
+  return root.dataset.skin === "swarm"
+    && root.dataset.theme !== "light"
+    && window.matchMedia("(hover: hover) and (pointer: fine)").matches
+    && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function stopMatrix() {
+  if (matrixStop) { matrixStop(); matrixStop = null; }
+}
+
+function startMatrix() {
+  const canvas = document.createElement("canvas");
+  canvas.className = "matrix-layer";
+  canvas.setAttribute("aria-hidden", "true");
+  document.body.prepend(canvas);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) { canvas.remove(); return; }
+
+  const FONT = 15;
+  let W = 0, H = 0, dpr = 1, cols = 0, drops = [];
+
+  const resize = () => {
+    dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     W = window.innerWidth;
     H = window.innerHeight;
-    canvas.width = Math.round(W * dpr);
-    canvas.height = Math.round(H * dpr);
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    canvas.style.width = W + "px";
+    canvas.style.height = H + "px";
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
+    cols = Math.ceil(W / FONT);
+    drops = new Array(cols).fill(0).map(() => Math.random() * -40);
+    ctx.fillStyle = "#030906";
+    ctx.fillRect(0, 0, W, H);
+  };
+  resize();
 
-  function onMove(e) {
-    mx = e.clientX;
-    my = e.clientY;
-    if (!hasPointer) {
-      hasPointer = true;
-      // 第一次出现时直接从鼠标位置散开,不要从左上角飞过来
-      agents.forEach((a, i) => {
-        a.x = mx + Math.cos((i / N) * Math.PI * 2) * a.rad;
-        a.y = my + Math.sin((i / N) * Math.PI * 2) * a.rad;
-        a.vx = a.vy = 0;
-        a.drew = false;
-      });
+  let raf = 0, last = 0, paused = false;
+
+  const step = (t) => {
+    raf = requestAnimationFrame(step);
+    if (paused) return;
+    if (t - last < 66) return; // 约 15fps
+    last = t;
+    ctx.fillStyle = "rgba(3, 9, 6, 0.16)";
+    ctx.fillRect(0, 0, W, H);
+    ctx.font = FONT + "px ui-monospace, Menlo, Consolas, monospace";
+    for (let i = 0; i < cols; i++) {
+      const ch = MATRIX_CHARS[(Math.random() * MATRIX_CHARS.length) | 0];
+      const y = drops[i] * FONT;
+      ctx.fillStyle = Math.random() < 0.06
+        ? "#b6ffd9"
+        : "rgba(0, 255, 136, 0.72)";
+      ctx.fillText(ch, i * FONT, y);
+      if (y > H && Math.random() > 0.975) drops[i] = 0;
+      else drops[i] += 1;
     }
-  }
-  function onLeave() { hasPointer = false; }
-  function onVisibility() {
-    if (!canvas) return;
-    if (document.hidden) stop();
-    else if (running === false && readSwarmPref()) start();
-  }
+  };
 
-  function drawAgent(a) {
-    const s = a.size / 13;
-    ctx.globalAlpha = 0.9;
-    ctx.shadowColor = a.color;
-    ctx.shadowBlur = 12;
-    ctx.fillStyle = "rgba(3, 12, 8, 0.72)";
-    ctx.strokeStyle = a.color;
-    ctx.lineWidth = 1.4 / Math.max(s, 0.6);
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(0, 17);
-    ctx.lineTo(4.6, 12.9);
-    ctx.lineTo(7.6, 19.4);
-    ctx.lineTo(10.2, 18.2);
-    ctx.lineTo(7.2, 11.8);
-    ctx.lineTo(13, 11.6);
-    ctx.closePath();
-    ctx.save();
-    ctx.translate(a.x, a.y);
-    ctx.scale(s, s);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-    ctx.shadowBlur = 0;
-  }
+  const onVis = () => { paused = document.hidden; };
+  document.addEventListener("visibilitychange", onVis);
+  window.addEventListener("resize", resize);
+  raf = requestAnimationFrame(step);
 
-  function tick(now) {
-    if (!running) return;
-    const dt = Math.min((now - last) / 16.667, 3) || 1;
-    last = now;
-    ctx.clearRect(0, 0, W, H);
-    if (!hasPointer) { raf = requestAnimationFrame(tick); return; }
+  matrixStop = () => {
+    cancelAnimationFrame(raf);
+    document.removeEventListener("visibilitychange", onVis);
+    window.removeEventListener("resize", resize);
+    if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
+  };
+}
 
-    const t = now / 1000;
-    for (let i = 0; i < N; i++) {
-      const a = agents[i];
-      const ang = a.ang + t * a.spin * 0.55;
-      const tx = mx + Math.cos(ang) * a.rad;
-      const ty = my + Math.sin(ang) * a.rad;
-      a.vx += (tx - a.x) * 0.055 * dt;
-      a.vy += (ty - a.y) * 0.055 * dt;
-      // 分离:别叠在一起
-      for (let j = 0; j < N; j++) {
-        if (j === i) continue;
-        const b = agents[j];
-        const dx = a.x - b.x;
-        const dy = a.y - b.y;
-        const d2 = dx * dx + dy * dy;
-        if (d2 > 0.01 && d2 < 1000) {
-          const f = ((1000 - d2) / 1000) * 0.9 * dt / Math.sqrt(d2);
-          a.vx += dx * f;
-          a.vy += dy * f;
-        }
-      }
-      const damp = Math.pow(0.86, dt);
-      a.vx *= damp;
-      a.vy *= damp;
-      a.x += a.vx * dt;
-      a.y += a.vy * dt;
-    }
+function syncMatrixRain() {
+  if (canRunMatrix()) { if (!matrixStop) startMatrix(); }
+  else stopMatrix();
+}
 
-    // 先拖尾后光标,光标压在线头上
-    ctx.lineCap = "round";
-    for (const a of agents) {
-      if (a.drew) {
-        ctx.globalAlpha = 0.16;
-        ctx.strokeStyle = a.color;
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.moveTo(a.px, a.py);
-        ctx.lineTo(a.x, a.y);
-        ctx.stroke();
-      }
-      a.px = a.x;
-      a.py = a.y;
-      a.drew = true;
-    }
-    for (const a of agents) drawAgent(a);
-    ctx.globalAlpha = 1;
-    raf = requestAnimationFrame(tick);
-  }
-
-  function start() {
-    if (running || !canvas || document.hidden) return;
-    running = true;
-    last = performance.now();
-    raf = requestAnimationFrame(tick);
-  }
-  function stop() {
-    running = false;
-    if (raf) cancelAnimationFrame(raf);
-    raf = 0;
-  }
-
-  function enable() {
-    if (!canRunSwarm()) return;
-    if (!canvas) {
-      canvas = document.createElement("canvas");
-      canvas.className = "swarm-layer";
-      canvas.setAttribute("aria-hidden", "true");
-      document.body.appendChild(canvas);
-      ctx = canvas.getContext("2d");
-      resize();
-      window.addEventListener("resize", resize, { passive: true });
-      window.addEventListener("pointermove", onMove, { passive: true });
-      document.addEventListener("mouseleave", onLeave);
-      document.addEventListener("visibilitychange", onVisibility);
-    }
-    start();
-  }
-
-  function disable() {
-    stop();
-    hasPointer = false;
-    if (ctx && canvas) ctx.clearRect(0, 0, W, H);
-    if (canvas) {
-      window.removeEventListener("resize", resize);
-      window.removeEventListener("pointermove", onMove);
-      document.removeEventListener("mouseleave", onLeave);
-      document.removeEventListener("visibilitychange", onVisibility);
-      canvas.remove();
-      canvas = null;
-      ctx = null;
-    }
-  }
-
-  return { enable, disable };
+/* 手机地址栏颜色跟着皮肤走 */
+function syncThemeColor() {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) return;
+  const root = document.documentElement;
+  const light = root.dataset.theme === "light";
+  const hacker = root.dataset.skin === "swarm";
+  let color;
+  if (hacker) color = light ? "#eef7f1" : "#030906";
+  else color = light ? "#f4f6fa" : "#070b14";
+  meta.setAttribute("content", color);
 }
 
 /* ============================================================
@@ -1553,14 +1593,15 @@ window.C103Editor = (function () {
    3) 每台设备对同一个版本只弹一次,靠 localStorage 记住
    ============================================================ */
 
-const SPLASH_VERSION = "2026-11-28-1";
-const SPLASH_DATE = "2026.11.28";
+const SPLASH_VERSION = "2026-11-29-4";
+const SPLASH_DATE = "2026.11.29";
 const SPLASH_TITLE = "103 班 · 本次更新";
-const SPLASH_LEAD = "新皮肤「黑绿科技」上线，外观面板里还多了一个光标群开关。";
+const SPLASH_LEAD = "「重建」升级为和主题色并列的选项：选中即用光标群重画页面，划到哪建到哪。";
 const SPLASH_NOTES = [
-  "新增第 5 套主题色「黑绿科技」：石墨黑 + 荧光绿，硬边网格，不启用液态玻璃",
-  "外观面板新增「光标群」开关：多个光标成群跟随鼠标，默认关闭",
-  "光标群仅桌面端运行，系统开启减少动效或切到后台标签页时自动停下",
+  "「重建」和鎏金/蔷薇一样放进外观面板，选中即开，再选任意配色即关",
+  "建造过程中页面仍可正常滚动、点击、切皮肤，盖层完全不挡操作",
+  "上下两个方向滚动都会补建；已经建好、划出视口再划回来的部分也会重新建一遍",
+  "节奏整体放慢约三成；光标始终白色，关闭时光标从左右两侧飞出",
 ];
 const SPLASH_KEY = "class103-splash-" + SPLASH_VERSION;
 
@@ -2043,6 +2084,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // ---- 开屏公告 ----
   showSplash();
+  syncMatrixRain();
+
+  // 重建模式是全局开关：只要开着，进任何页面都自动重建一遍
+  if (readSwarmMode()) {
+    document.documentElement.dataset.rebuild = "1";
+    setTimeout(launchSwarmRebuild, 400);
+  }
 
   // ---- 外观面板:深色 / 浅色 + 四套主题色 ----
   const themeBtn = document.getElementById("theme-toggle");
@@ -2053,6 +2101,7 @@ document.addEventListener("DOMContentLoaded", () => {
   appear.setAttribute("role", "dialog");
   appear.setAttribute("aria-label", "外观设置");
   appear.innerHTML = `
+    <button type="button" class="ap-close" aria-label="关闭外观面板">×</button>
     <p class="ap-title">外观模式</p>
     <div class="ap-row" id="ap-themes">
       <button type="button" class="ap-opt" data-theme-opt="dark">
@@ -2074,11 +2123,7 @@ document.addEventListener("DOMContentLoaded", () => {
         <span class="ap-skin-name">${s.name}</span>
       </button>`
     ).join("")}</div>
-    <p class="ap-hint">主题色与材质，版式不变</p>
-    <div class="ap-switch">
-      <span class="ap-switch-label"><b>光标群</b><small>多个光标跟随鼠标，仅桌面端</small></span>
-      <button type="button" class="ap-toggle" id="ap-swarm" role="switch" aria-checked="false" aria-label="光标群"><i></i></button>
-    </div>`;
+    <p class="ap-hint">主题色只换配色；「重建」是光标群重建动效，划到哪建到哪</p>`;
   document.body.appendChild(appear);
 
   const syncAppear = () => {
@@ -2087,8 +2132,10 @@ document.addEventListener("DOMContentLoaded", () => {
       b.classList.toggle("active", b.dataset.themeOpt === t);
     });
     const sk = readSkin();
+    const rb = swarmOn;
     appear.querySelectorAll("[data-skin-opt]").forEach((b) => {
-      b.classList.toggle("active", b.dataset.skinOpt === sk);
+      const id = b.dataset.skinOpt;
+      b.classList.toggle("active", id === "rebuild" ? rb : id === sk);
     });
     themeBtn.setAttribute("aria-expanded", appear.hidden ? "false" : "true");
   };
@@ -2115,26 +2162,17 @@ document.addEventListener("DOMContentLoaded", () => {
     b.addEventListener("click", () => { applyTheme(b.dataset.themeOpt); syncAppear(); });
   });
   appear.querySelectorAll("[data-skin-opt]").forEach((b) => {
-    b.addEventListener("click", () => { applySkin(b.dataset.skinOpt); syncAppear(); });
-  });
-
-  // ---- 光标群开关(外观面板) ----
-  const swarmCtl = createSwarmLayer();
-  const swarmBtn = appear.querySelector("#ap-swarm");
-  const syncSwarmBtn = () => {
-    const on = readSwarmPref();
-    swarmBtn.classList.toggle("on", on);
-    swarmBtn.setAttribute("aria-checked", on ? "true" : "false");
-  };
-  syncSwarmBtn();
-  if (readSwarmPref()) swarmCtl.enable();
-  swarmBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const next = !readSwarmPref();
-    try { localStorage.setItem(SWARM_KEY, next ? "1" : "0"); } catch (err) { /* 忽略 */ }
-    syncSwarmBtn();
-    if (next) swarmCtl.enable();
-    else swarmCtl.disable();
+    b.addEventListener("click", () => {
+      if (b.dataset.skinOpt === "rebuild") {
+        // 「重建」= 进入/退出光标群重建模式
+        toggleSwarmRebuild();
+      } else {
+        // 选中普通配色：先退出重建模式，再应用配色
+        if (isSwarmOn()) { setSwarmMode(false); stopSwarmRebuild(); }
+        applySkin(b.dataset.skinOpt);
+      }
+      syncAppear();
+    });
   });
 
   document.addEventListener("click", (e) => {
@@ -2145,6 +2183,15 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !appear.hidden) closeAppear();
   });
+  // 面板右上角关闭按钮 + pointerdown 捕获兜底：重建盖层存在时 click 可能被干扰，
+  // 用捕获阶段的 pointerdown 保证"点外面一定能关掉"。
+  const apClose = appear.querySelector(".ap-close");
+  if (apClose) apClose.addEventListener("click", (e) => { e.stopPropagation(); closeAppear(); });
+  document.addEventListener("pointerdown", (e) => {
+    if (appear.hidden) return;
+    if (appear.contains(e.target) || e.target === themeBtn || themeBtn.contains(e.target)) return;
+    closeAppear();
+  }, true);
 
   // ---- 手机汉堡菜单开合 ----
   const toggle = document.getElementById("nav-toggle");
