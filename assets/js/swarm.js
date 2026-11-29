@@ -1683,8 +1683,16 @@
       this._rulersOn = false;
 
       const pb = env.pageBg;
-      this.bg.style.backgroundColor = pb.color;
-      const rgb = (pb.color.match(/[\d.]+/g) || [255, 255, 255]).map(Number);
+      // 站点真实背景常常是透明的（背景画在独立层/伪元素上），直接拿它当盖层底色
+      // 会让原页面透出来、和重建内容叠在一起。这里兜底用主题底色 --bg0，保证盖层不透明。
+      let baseColor = pb.color;
+      if (alphaOf(baseColor) < 0.99) {
+        const v = getComputedStyle(document.documentElement).getPropertyValue("--bg0").trim();
+        if (v) baseColor = v;
+      }
+      if (alphaOf(baseColor) < 0.99) baseColor = "#070b14";
+      this.bg.style.backgroundColor = baseColor;
+      const rgb = (baseColor.match(/[\d.]+/g) || [255, 255, 255]).map(Number);
       const lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
       if (lum < 0.4) this.host.style.setProperty("--ph", "#3B3D42");
       if (pb.image && pb.image !== "none") {

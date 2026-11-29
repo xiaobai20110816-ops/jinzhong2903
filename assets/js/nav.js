@@ -1593,7 +1593,7 @@ window.C103Editor = (function () {
    3) 每台设备对同一个版本只弹一次,靠 localStorage 记住
    ============================================================ */
 
-const SPLASH_VERSION = "2026-11-29-4";
+const SPLASH_VERSION = "2026-11-29-5";
 const SPLASH_DATE = "2026.11.29";
 const SPLASH_TITLE = "103 班 · 本次更新";
 const SPLASH_LEAD = "「重建」升级为和主题色并列的选项：选中即用光标群重画页面，划到哪建到哪。";
