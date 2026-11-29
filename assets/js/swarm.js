@@ -2279,9 +2279,9 @@
     available() {
       const out = [];
       const vp = this.vp;
-      // 只把视口上下约 1.4 屏内的任务视为"可开工"：滚到哪里就只建哪里，
-      // 远处的活先挂着，等滚过去再建，避免在后台把整页提前画完。
-      const pad = Math.max(vp.vh * 1.4, 800);
+      // 只把视口上下很小一段内的任务视为"可开工"：滚到哪里就只建哪里，
+      // 屏幕外的活一律挂着，避免"人已经滑到底部，光标还在上面画"。
+      const pad = Math.max(vp.vh * 0.35, 300);
       const top = this.viewTop - pad;
       const bot = this.viewBot + pad;
       for (const t of this.tasks) {
@@ -2305,16 +2305,19 @@
       let best = null;
       let bestS = Infinity;
       const vp = this.vp;
-      // 只接视口附近(上下各留约一屏)的活：往上滚、往下滚都会触发重建，
-      // 不再把整页提前在后台画完。
-      const pad = Math.max(vp.vh * 0.9, 460);
+      // 只接当前视口附近的活：屏幕内的任务绝对优先，屏幕外的一律不派，
+      // 避免光标漂在上方继续画而你已经在底部。
+      const pad = Math.max(vp.vh * 0.35, 300);
       const top = this.viewTop - pad;
       const bot = this.viewBot + pad;
+      const vTop = this.viewTop;
+      const vBot = this.viewBot;
       const cy = c.sticky ? c.y + this.viewTop : c.y;
       for (const t of list) {
         const y = this.taskY(t);
         if (y < top || y > bot) continue;
-        const s = Math.abs(y - cy) * 0.6 - (t.spec.type === "guide" ? 5e5 : 0);
+        const onScreen = y >= vTop - 60 && y <= vBot + 60;
+        const s = (onScreen ? 0 : 1e6) + Math.abs(y - cy) * 0.6 - (t.spec.type === "guide" ? 5e5 : 0);
         if (s < bestS) {
           bestS = s;
           best = t;
@@ -2334,8 +2337,8 @@
     // 这样再划回来时会把这一块重新建一遍（划到哪建到哪，划回来又建）。
     recycle() {
       const vp = this.vp;
-      // 迟滞带：比 pick 的 0.9 屏略大，避免物件刚好卡在边缘时反复建/撤
-      const keep = Math.max(vp.vh * 1.15, 700);
+      // 迟滞带：比可开工范围(0.35 屏)略大，避免物件卡在边缘反复建/撤
+      const keep = Math.max(vp.vh * 0.75, 520);
       const top = this.viewTop - keep;
       const bot = this.viewBot + keep;
       for (const t of this.tasks) {
