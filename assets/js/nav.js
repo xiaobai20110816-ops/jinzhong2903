@@ -1593,12 +1593,12 @@ window.C103Editor = (function () {
    3) 每台设备对同一个版本只弹一次,靠 localStorage 记住
    ============================================================ */
 
-const SPLASH_VERSION = "2026-12-05-2";
+const SPLASH_VERSION = "2026-12-05-1";
 const SPLASH_DATE = "2026.12.05";
 const SPLASH_TITLE = "103 班 · 本次更新";
-const SPLASH_LEAD = "首页第一屏换上学校原版校徽与启功题写校名；独立后台 /1 新增安装包下载。";
+const SPLASH_LEAD = "首页第一屏多了一枚会转的 3D 校徽；独立后台 /1 也正式开放给 Agent 调用。";
 const SPLASH_NOTES = [
-  "校徽统一使用学校原版图片：外圈启功题写校名、1902、三角「江/浙」与英文校名；两圈字符做 3D 行星环绕",
+  "校徽按参考图重绘为 SVG：外圈中文校训、内圈英文班级标识，两圈字符做 3D 行星环绕",
   "字符绕到校徽背后会自动缩小变淡；切到后台标签页或划出首屏会自动停帧省电",
   "深浅主题与六套皮肤都能自适应；系统开启「减少动效」时只保留静态轨道",
   "后台 /1 支持 Bearer Token 调用 D1 与 B2：更新必须带 where，整表删除必须显式传 all:true",
@@ -1668,11 +1668,8 @@ document.addEventListener("DOMContentLoaded", () => {
   header.innerHTML = `
     <div class="container nav">
       <a class="nav-logo" href="index.html" data-nav>
-        <img src="assets/images/school-badge.png?v=2" alt="浙江金华第一中学校徽">
-        <span class="nav-brand">
-          <span class="nav-name" role="img" aria-label="浙江金华第一中学"></span>
-          <small>Jinhua No.1 High School, Zhejiang</small>
-        </span>
+        <img src="assets/images/logo.svg" alt="103班 Logo">
+        <span><b>103 · 素养领军班</b><small>Literacy Vanguards</small></span>
       </a>
       <nav id="nav-links" class="nav-links">
         ${NAV_ITEMS.map((n) => {
@@ -1738,7 +1735,7 @@ document.addEventListener("DOMContentLoaded", () => {
     orb.type = "button";
     orb.className = "nav-orb";
     orb.setAttribute("aria-label", "展开导航");
-    orb.innerHTML = '<img src="assets/images/school-badge.png?v=2" alt="浙江金华第一中学校徽">';
+    orb.innerHTML = '<img src="assets/images/logo.svg" alt="103班 Logo">';
     header.appendChild(orb);
 
     const poster = document.body.classList.contains("poster")
