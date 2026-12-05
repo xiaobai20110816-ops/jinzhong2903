@@ -89,8 +89,9 @@ function passwordOf(env) {
 
 /* ---------------------------------------------------------- 密码校验
    env.ADMIN_PASSWORD 是权威来源。若线上变量值与预期不一致，可用
-   password.set 在 D1 里放一个临时覆盖；一旦用 env 密码登录成功，
-   覆盖会被自动清掉，避免同时存在两个有效密码。 */
+   password.set 在 D1 里放一个覆盖，值为「env 指纹:密码哈希」。
+   一旦 env 变量发生变化，指纹对不上，覆盖会自动作废 —— 改 env
+   并重新部署即可重新掌握密码，不会残留两个长期有效的密码。 */
 
 const PW_KEY = "admin_password_sha256";
 
@@ -99,13 +100,17 @@ async function hashPassword(pw) {
   return Array.from(new Uint8Array(d), (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-async function dbPasswordHash(env) {
-  if (!env || !env.DB) return "";
+async function dbPasswordOverride(env) {
+  if (!env || !env.DB) return null;
   try {
     const r = await env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(PW_KEY).first();
-    return r && r.value ? String(r.value) : "";
+    if (!r || !r.value) return null;
+    const parts = String(r.value).split(":");
+    return parts.length === 2
+      ? { env: parts[0], hash: parts[1] }
+      : { env: "", hash: parts[0] }; // 兼容旧的纯哈希格式
   } catch (e) {
-    return "";
+    return null;
   }
 }
 
@@ -120,13 +125,17 @@ async function clearDbPassword(env) {
 
 async function verifyPassword(pw, env) {
   const envPw = passwordOf(env);
-  if (envPw && safeEq(pw, envPw)) {
+  const envHash = await hashPassword(envPw);
+  const ov = await dbPasswordOverride(env);
+
+  // env 已经换过：旧的 D1 覆盖立即作废
+  if (ov && ov.env && ov.env !== envHash) {
     await clearDbPassword(env);
-    return true;
+    return !!envPw && safeEq(pw, envPw);
   }
-  const stored = await dbPasswordHash(env);
-  if (!stored) return false;
-  return safeEq(stored, await hashPassword(pw));
+  if (envPw && safeEq(pw, envPw)) return true;
+  if (ov && ov.hash) return safeEq(ov.hash, await hashPassword(pw));
+  return false;
 }
 
 async function sessionOf(token) {
@@ -286,19 +295,20 @@ async function handleOp(op, p, env, request) {
     return out({
       ok: true,
       envConfigured: !!String((env && env.ADMIN_PASSWORD) || "").trim(),
-      dbOverride: !!(await dbPasswordHash(env)),
+      dbOverride: !!(await dbPasswordOverride(env)),
     });
   }
 
   if (op === "password.set") {
     const pw = String(p.password || "");
     if (pw.length < 6 || pw.length > 200) return err("密码长度需在 6-200 之间");
+    const value = (await hashPassword(passwordOf(env))) + ":" + (await hashPassword(pw));
     await db
       .prepare(
         "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) " +
           "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
       )
-      .bind(PW_KEY, await hashPassword(pw), Date.now())
+      .bind(PW_KEY, value, Date.now())
       .run();
     return out({ ok: true, updated: true });
   }
