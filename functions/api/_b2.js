@@ -315,6 +315,42 @@ export async function s3Usage(cfg, maxPages = 10) {
   return { objects, bytes, pages, truncated, byPrefix };
 }
 
+/* 列出一个前缀下的对象(S3 ListObjectsV2),供 /1 后台分页浏览用。
+   返回 key / size / lastModified / etag,以及是否还有下一页的 token。 */
+export async function s3List(cfg, prefix = "", maxKeys = 200, token = "") {
+  const query = { "list-type": "2", "max-keys": String(maxKeys) };
+  if (prefix) query.prefix = prefix;
+  if (token) query["continuation-token"] = token;
+
+  const res = await s3Request(cfg, { method: "GET", query });
+  if (!res.ok) throw new Error(await s3Error(res));
+  const text = await res.text();
+
+  const items = [];
+  for (const block of text.split("<Contents>").slice(1)) {
+    const key = xmlUnescape((block.match(/<Key>([\s\S]*?)<\/Key>/) || [])[1] || "");
+    const size = parseInt((block.match(/<Size>(\d+)<\/Size>/) || [])[1], 10) || 0;
+    const lastModified = (block.match(/<LastModified>([\s\S]*?)<\/LastModified>/) || [])[1] || "";
+    const etag = ((block.match(/<ETag>([\s\S]*?)<\/ETag>/) || [])[1] || "").replace(/&quot;/g, '"');
+    items.push({ key, size, lastModified, etag });
+  }
+
+  const truncated = /<IsTruncated>\s*true\s*<\/IsTruncated>/i.test(text);
+  const next = truncated
+    ? (text.match(/<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/) || [])[1] || ""
+    : "";
+  return { items, truncated, next };
+}
+
+function xmlUnescape(s) {
+  return String(s)
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+}
+
 /* ---------- 原生 B2 API(授权 / 列桶) ---------- */
 
 const API_ROOT = "https://api.backblazeb2.com";
