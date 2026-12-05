@@ -351,6 +351,58 @@ function xmlUnescape(s) {
     .replace(/&#39;/g, "'");
 }
 
+/* 生成预签名 URL。
+   安装包一百多 MB，Worker 的请求体上限放不下，所以让本机直接 PUT 到 B2；
+   下载也直接 302 到 B2，避免 Worker 长时间转发大文件。 */
+export async function s3Presign(cfg, method, key, expires, filename) {
+  const host = String(cfg.endpoint).replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+  const upper = String(method || "GET").toUpperCase();
+  const path =
+    "/" + cfg.bucket + (key ? "/" + key.split("/").map(encodeURIComponent).join("/") : "");
+
+  const amzDate = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const scope = dateStamp + "/" + cfg.region + "/s3/aws4_request";
+  const maxAge = Math.max(60, Math.min(604800, parseInt(expires, 10) || 900));
+
+  const query = {
+    "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+    "X-Amz-Credential": cfg.keyId + "/" + scope,
+    "X-Amz-Date": amzDate,
+    "X-Amz-Expires": String(maxAge),
+    "X-Amz-SignedHeaders": "host",
+  };
+  if (filename) {
+    query["response-content-disposition"] =
+      'attachment; filename="' + String(filename).replace(/["\\\r\n]/g, "") + '"';
+  }
+
+  const queryStr = canonicalQuery(query);
+  const canonicalRequest = [
+    upper,
+    path,
+    queryStr,
+    "host:" + host + "\n",
+    "host",
+    "UNSIGNED-PAYLOAD",
+  ].join("\n");
+
+  const stringToSign = [
+    "AWS4-HMAC-SHA256",
+    amzDate,
+    scope,
+    await sha256hex(canonicalRequest),
+  ].join("\n");
+
+  const kDate = await hmacSha256("AWS4" + cfg.appKey, dateStamp);
+  const kRegion = await hmacSha256(kDate, cfg.region);
+  const kService = await hmacSha256(kRegion, "s3");
+  const kSigning = await hmacSha256(kService, "aws4_request");
+  const signature = toHex(await hmacSha256(kSigning, stringToSign));
+
+  return "https://" + host + path + "?" + queryStr + "&X-Amz-Signature=" + signature;
+}
+
 /* ---------- 原生 B2 API(授权 / 列桶) ---------- */
 
 const API_ROOT = "https://api.backblazeb2.com";
