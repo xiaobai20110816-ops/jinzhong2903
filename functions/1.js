@@ -23,8 +23,8 @@ const SESSION_MAX = 86400; // 24 小时
 const MAX_UPLOAD = 25 * 1024 * 1024; // 单次上传上限
 
 /* 桌面软件安装包：/1 首页按钮直接下载 */
-const PACKAGE_KEY = "deploy/103Wallpaper-portable-v0.1.2.zip";
-const PACKAGE_NAME = "103Wallpaper-portable-v0.1.2.zip";
+const PACKAGE_KEY = "deploy/103Wallpaper-portable-v0.1.3.zip";
+const PACKAGE_NAME = "103Wallpaper-portable-v0.1.3.zip";
 
 const NO_STORE = {
   "cache-control": "no-store",
