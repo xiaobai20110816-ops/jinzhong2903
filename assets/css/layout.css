@@ -502,29 +502,6 @@ body { padding-bottom: 48px; } /* 给固定信息栏留出空间,避免遮住正
   .fab-pop { bottom: 64px; width: 214px; margin-left: -107px; }
 }
 
-/* ---- 浮动按钮可拖动 ----
-   位置用独立的 translate 叠加，不动原有的 transform / hover / 展开动效 */
-.fab-wrap,
-.scroll-hint {
-  translate: var(--c103-fx, 0px) var(--c103-fy, 0px);
-}
-.fab,
-.scroll-hint {
-  touch-action: none;
-}
-.fab,
-.scroll-hint {
-  cursor: grab;
-}
-.fab-wrap.is-dragging .fab,
-.scroll-hint.is-dragging {
-  cursor: grabbing;
-}
-.fab-wrap.is-dragging,
-.scroll-hint.is-dragging {
-  user-select: none;
-}
-
 /* ---- 各子页面共用页头(横幅) ----
    玻璃横幅 + 细网格地层 + 四角 HUD 括号 + 呼吸柔光,
    只靠 CSS 就覆盖全部子页面,页面 HTML 一个字都不用动 */
