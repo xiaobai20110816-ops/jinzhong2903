@@ -87,6 +87,48 @@ function passwordOf(env) {
   return String((env && env.ADMIN_PASSWORD) || "").trim() || tokenOf(env);
 }
 
+/* ---------------------------------------------------------- 密码校验
+   env.ADMIN_PASSWORD 是权威来源。若线上变量值与预期不一致，可用
+   password.set 在 D1 里放一个临时覆盖；一旦用 env 密码登录成功，
+   覆盖会被自动清掉，避免同时存在两个有效密码。 */
+
+const PW_KEY = "admin_password_sha256";
+
+async function hashPassword(pw) {
+  const d = await crypto.subtle.digest("SHA-256", enc.encode("c103-admin-pw:" + String(pw)));
+  return Array.from(new Uint8Array(d), (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+async function dbPasswordHash(env) {
+  if (!env || !env.DB) return "";
+  try {
+    const r = await env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(PW_KEY).first();
+    return r && r.value ? String(r.value) : "";
+  } catch (e) {
+    return "";
+  }
+}
+
+async function clearDbPassword(env) {
+  if (!env || !env.DB) return;
+  try {
+    await env.DB.prepare("DELETE FROM settings WHERE key = ?").bind(PW_KEY).run();
+  } catch (e) {
+    /* 表不存在或 D1 不可用时忽略 */
+  }
+}
+
+async function verifyPassword(pw, env) {
+  const envPw = passwordOf(env);
+  if (envPw && safeEq(pw, envPw)) {
+    await clearDbPassword(env);
+    return true;
+  }
+  const stored = await dbPasswordHash(env);
+  if (!stored) return false;
+  return safeEq(stored, await hashPassword(pw));
+}
+
 async function sessionOf(token) {
   const d = await crypto.subtle.digest("SHA-256", enc.encode("c103-admin:" + token));
   return Array.from(new Uint8Array(d), (x) => x.toString(16).padStart(2, "0")).join("");
@@ -195,6 +237,7 @@ const HELP = [
   "",
   "D1：tables | schema{table} | list{table,where?,limit?,offset?,orderBy?,order?}",
   "    query{sql,params?} | insert{table,values} | update{table,values,where} | delete{table,where|all:true}",
+  "密码：password.set{password} | password.clear | password.status",
   "B2：b2.list{prefix?,maxKeys?,token?} | b2.download?key= | b2.put | b2.delete{key}",
 ].join("\n");
 
@@ -237,6 +280,32 @@ async function handleOp(op, p, env, request) {
 
   /* ---------------- D1 ---------------- */
   if (!db) return err("未绑定 D1（env.DB）", 503);
+
+  if (op === "password.status") {
+    return out({
+      ok: true,
+      envConfigured: !!String((env && env.ADMIN_PASSWORD) || "").trim(),
+      dbOverride: !!(await dbPasswordHash(env)),
+    });
+  }
+
+  if (op === "password.set") {
+    const pw = String(p.password || "");
+    if (pw.length < 6 || pw.length > 200) return err("密码长度需在 6-200 之间");
+    await db
+      .prepare(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) " +
+          "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+      )
+      .bind(PW_KEY, await hashPassword(pw), Date.now())
+      .run();
+    return out({ ok: true, updated: true });
+  }
+
+  if (op === "password.clear") {
+    await clearDbPassword(env);
+    return out({ ok: true, cleared: true });
+  }
 
   if (op === "tables") {
     const names = await tableNames(db);
@@ -370,7 +439,7 @@ async function handleLogin(form, env) {
   const token = tokenOf(env);
   if (!token) return html(loginPage("服务端还没配置 ADMIN_TOKEN"));
   const pw = String(form.get("password") || "");
-  if (!safeEq(pw, passwordOf(env))) return html(loginPage("密码不对"));
+  if (!(await verifyPassword(pw, env))) return html(loginPage("密码不对"));
   return html(consolePage(), { "set-cookie": cookieSet(await sessionOf(token)) });
 }
 
