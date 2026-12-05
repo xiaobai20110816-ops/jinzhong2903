@@ -216,6 +216,7 @@ function buildWhere(where, cols) {
       throw new Error("不支持的 where 运算符: " + op);
     }
   }
+  if (!parts.length) return { sql: "", params: [] };
   return { sql: " WHERE " + parts.join(" AND "), params };
 }
 
