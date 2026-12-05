@@ -30,8 +30,6 @@
   <link rel="stylesheet" href="assets/css/base.css">
   <link rel="stylesheet" href="assets/css/layout.css?v=20261205b">
   <link rel="stylesheet" href="assets/css/home.css">
-  <!-- 3D 字符行星环绕校徽 -->
-  <link rel="stylesheet" href="assets/css/crest.css">
   <!-- 留言板板块复用 103 纪事 的样式 -->
   <link rel="stylesheet" href="assets/css/story.css">
   <!-- 视频卡片(首页合并流里会有视频卡片) -->
@@ -61,19 +59,6 @@
       <div class="poster-shade" aria-hidden="true"></div>
       <div class="poster-dissolve" aria-hidden="true"></div>
       <div class="poster-center">
-        <!-- 校徽：3D 字符行星环绕，crest.js 负责逐帧轨道定位 -->
-        <div class="poster-crest" data-crest role="img" aria-label="浙江金华第一中学校徽，3D 字符行星环绕">
-          <div class="pc-scene">
-            <div class="pc-halo" aria-hidden="true"></div>
-            <div class="pc-line" aria-hidden="true"></div>
-            <div class="pc-line b" aria-hidden="true"></div>
-            <div class="pc-ring cn" aria-hidden="true"></div>
-            <div class="pc-ring en" aria-hidden="true"></div>
-            <div class="pc-planet">
-              <img src="assets/images/school-badge.svg?v=1" alt="">
-            </div>
-          </div>
-        </div>
         <!-- 第一屏文案全部来自后台「管理后台 → 首页文案」,这里留空由 JS 填 -->
         <p class="poster-kicker"></p>
         <!-- 投影交给外层:see home.css .poster-title-wrap -->
@@ -227,7 +212,6 @@
 
   <script src="assets/js/nav.js?v=20261205b"></script>
   <script src="assets/js/mention.js"></script>
-  <script src="assets/js/crest.js"></script>
   <script>
     // ========== 封面视频:加载失败自动隐藏,露出粒子背景;滚出屏幕暂停省电 ==========
     (function () {
