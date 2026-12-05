@@ -22,6 +22,10 @@ const COOKIE_PATH = "/1";
 const SESSION_MAX = 86400; // 24 小时
 const MAX_UPLOAD = 25 * 1024 * 1024; // 单次上传上限
 
+/* 网站安装包：部署包落在 B2 的这个 key 上，/1 控制台首页直接给下载按钮 */
+const PACKAGE_KEY = "deploy/class103-site-20261205b.zip";
+const PACKAGE_NAME = "class103-site-20261205b.zip";
+
 const NO_STORE = {
   "cache-control": "no-store",
   "x-robots-tag": "noindex, nofollow",
@@ -603,9 +607,24 @@ pre{margin:10px 0 0;padding:12px;background:#0a0f19;border:1px solid #1c2433;bor
 .item .k{flex:1;word-break:break-all}.item .s{color:#7d879c}
 .item a{color:#8fb0ff;text-decoration:none}
 .item button{padding:4px 8px;font-size:12px}
+section.pkg{border-color:#274734;background:linear-gradient(180deg,#102019,#111725)}
+section.pkg h2{color:#8ff0bb}
+.dl{display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border-radius:10px;background:#2fbf71;color:#04150c;font-weight:700;text-decoration:none}
+.dl:hover{background:#3ed684}
+.pkgtip{margin:10px 0 0;color:#7d879c;font-size:12px;line-height:1.6}
+.pkgtip code{color:#a9e8c4}
 </style></head><body>
 <header><b>103 后台</b><span class="tag">/1</span><a href="/1?logout=1">退出</a></header>
 <main>
+<section class="pkg">
+<h2>安装包下载</h2>
+<div class="row">
+<a class="dl" href="/1?op=b2.download&key=${encodeURIComponent(PACKAGE_KEY)}" download="${PACKAGE_NAME}">下载网站安装包</a>
+<button onclick="pkgCheck()">检查对象</button>
+</div>
+<p class="pkgtip">B2 对象：<code>${esc(PACKAGE_KEY)}</code>，解压后即整站源码与资源，可直接重新部署。</p>
+<pre id="pkgOut">就绪</pre>
+</section>
 <section>
 <h2>D1 数据库</h2>
 <div class="row">
@@ -710,6 +729,14 @@ async function b2Upload(){
   var j=await r.json().catch(function(){return {ok:false,error:'HTTP '+r.status};});
   dump('b2Out',j);if(j.ok)b2List();
 }
+var PKG='${PACKAGE_KEY}';
+async function pkgCheck(){
+  var j=await api('b2.list',{prefix:PKG,maxKeys:5});
+  if(!j.ok){dump('pkgOut',j);return;}
+  var hit=(j.items||[]).filter(function(x){return x.key===PKG;})[0];
+  dump('pkgOut',hit?{ok:true,key:hit.key,sizeMB:(hit.size/1048576).toFixed(2),lastModified:hit.lastModified}:{ok:false,error:'B2 上还没有这个安装包'});
+}
+pkgCheck();
 refreshTables();
 </script></body></html>`;
 }
