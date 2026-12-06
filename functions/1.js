@@ -23,14 +23,11 @@ const SESSION_MAX = 86400; // 24 小时
 const MAX_UPLOAD = 25 * 1024 * 1024; // 单次上传上限
 
 /* 桌面软件安装包：/1 首页按钮直接下载 */
-const PACKAGE_KEY = "deploy/103Wallpaper-Setup-0.2.0.exe";
-const PACKAGE_NAME = "103Wallpaper-Setup-0.2.0.exe";
-const PACKAGE_VERSION = "0.2.0";
-const PACKAGE_SIZE = 130110141; // 安装包字节数
+const PACKAGE_KEY = "deploy/OptiDesk-Setup-1.0.0.exe";
+const PACKAGE_NAME = "OptiDesk-Setup-1.0.0.exe";
+const PACKAGE_VERSION = "1.0.0";
+const PACKAGE_SIZE = 130961034; // 安装包字节数
 const PACKAGE_URL = "https://jinzhong2903.me/1?op=download";
-/* PCL2 风格启动器安装包 */
-const LAUNCHER_KEY = "deploy/103Launcher-Setup-1.0.0.exe";
-const LAUNCHER_NAME = "103Launcher-Setup-1.0.0.exe";
 
 const NO_STORE = {
   "cache-control": "no-store",
@@ -259,7 +256,7 @@ const HELP = [
   "    query{sql,params?} | insert{table,values} | update{table,values,where} | delete{table,where|all:true}",
   "密码：password.set{password} | password.clear | password.status",
   "B2：b2.list{prefix?,maxKeys?,token?} | b2.download?key= | b2.put | b2.delete{key}",
-  "    b2.presign{method,key,expires?} 生成直传/直下 URL；package 下载桌面安装包",
+  "    b2.presign{method,key,expires?} 生成直传/直下 URL；package/download 下载 OptiDesk 安装包",
 ].join("\n");
 
 async function handleOp(op, p, env, request) {
@@ -272,21 +269,14 @@ async function handleOp(op, p, env, request) {
   /* ---------------- B2 ---------------- */
   if (op === "package" || op === "download" || op === "launcher") {
     const cfg = await b2Ready(env);
-    const launch = op === "launcher";
-    const url = await s3Presign(
-      cfg,
-      "GET",
-      launch ? LAUNCHER_KEY : PACKAGE_KEY,
-      900,
-      launch ? LAUNCHER_NAME : PACKAGE_NAME
-    );
+    const url = await s3Presign(cfg, "GET", PACKAGE_KEY, 900, PACKAGE_NAME);
     return new Response(null, {
       status: 302,
       headers: { location: url, ...NO_STORE },
     });
   }
 
-  /* 启动器检查更新：公开只读接口，不需要认证 */
+  /* 软件检查更新：公开只读接口，不需要认证 */
   if (op === "latest") {
     return out({
       ok: true,
@@ -662,14 +652,10 @@ pre{margin:10px 0 0;padding:12px;background:#0a0f19;border:1px solid #1c2433;bor
 <header><b>103 后台</b><span class="tag">/1</span><a href="/1?logout=1">退出</a></header>
 <main>
 <section>
-<h2>桌面软件安装包</h2>
+<h2>OptiDesk 安装包</h2>
 <div class="row">
-<a href="/1?op=download"><button class="pri">下载 103 桌面壁纸安装包</button></a>
-<span style="color:#7d879c;font-size:12px">Windows 安装版 · 双击安装，含开始菜单与桌面快捷方式</span>
-</div>
-<div class="row">
-<a href="/1?op=launcher"><button class="pri">下载 103 启动器</button></a>
-<span style="color:#7d879c;font-size:12px">PCL2 风格 · 检测安装 / 更新 / 启动桌面壁纸</span>
+<a href="/1?op=download"><button class="pri">下载 OptiDesk 安装包</button></a>
+<span style="color:#7d879c;font-size:12px">Windows 安装版 · 动态壁纸 + 控制台 · 安装时自动清理旧版 103 桌面壁纸 / 103 启动器</span>
 </div>
 </section>
 <section>
