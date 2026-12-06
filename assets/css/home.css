@@ -777,12 +777,3 @@ body.leaving .page-veil { opacity: 1; }
   .dorm-mini { width: 216px; }
   .showcase-head .en { display: none; }
 }
-
-/* 首屏新增校徽行星主视觉后，桌面端略收紧上下留白，
-   让「主视觉 + kicker + 大标题 + 标语」仍落在第一屏内 */
-@media (min-width: 821px) {
-  .poster-screen {
-    padding-top: clamp(84px, 9.6vh, 104px);
-    padding-bottom: clamp(72px, 8.2vh, 116px);
-  }
-}

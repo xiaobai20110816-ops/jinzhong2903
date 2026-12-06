@@ -29,9 +29,7 @@
   <noscript><link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap"></noscript>
   <link rel="stylesheet" href="assets/css/base.css">
   <link rel="stylesheet" href="assets/css/layout.css?v=20261205b">
-  <link rel="stylesheet" href="assets/css/home.css?v=20261205c">
-  <!-- 首页第一屏:校徽行星轨道主视觉 -->
-  <link rel="stylesheet" href="assets/css/crest.css?v=20261205c">
+  <link rel="stylesheet" href="assets/css/home.css">
   <!-- 留言板板块复用 103 纪事 的样式 -->
   <link rel="stylesheet" href="assets/css/story.css">
   <!-- 视频卡片(首页合并流里会有视频卡片) -->
@@ -61,10 +59,6 @@
       <div class="poster-shade" aria-hidden="true"></div>
       <div class="poster-dissolve" aria-hidden="true"></div>
       <div class="poster-center">
-        <!-- 校徽行星：crest.js 用 Canvas 2D 做 3D 投影，装饰性内容不进无障碍树 -->
-        <div class="poster-crest" data-crest role="img" aria-label="浙江金华第一中学校徽，外圈为班级标识的 3D 行星轨道">
-          <canvas class="crest-canvas" aria-hidden="true"></canvas>
-        </div>
         <!-- 第一屏文案全部来自后台「管理后台 → 首页文案」,这里留空由 JS 填 -->
         <p class="poster-kicker"></p>
         <!-- 投影交给外层:see home.css .poster-title-wrap -->
@@ -217,7 +211,6 @@
   <div class="page-veil" id="page-veil" aria-hidden="true"></div>
 
   <script src="assets/js/nav.js?v=20261205b"></script>
-  <script src="assets/js/crest.js?v=20261205c"></script>
   <script src="assets/js/mention.js"></script>
   <script>
     // ========== 封面视频:加载失败自动隐藏,露出粒子背景;滚出屏幕暂停省电 ==========
