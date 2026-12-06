@@ -23,10 +23,10 @@ const SESSION_MAX = 86400; // 24 小时
 const MAX_UPLOAD = 25 * 1024 * 1024; // 单次上传上限
 
 /* 桌面软件安装包：/1 首页按钮直接下载 */
-const PACKAGE_KEY = "deploy/OptiDesk-Setup-1.0.0.exe";
-const PACKAGE_NAME = "OptiDesk-Setup-1.0.0.exe";
-const PACKAGE_VERSION = "1.0.0";
-const PACKAGE_SIZE = 130961034; // 安装包字节数
+const PACKAGE_KEY = "deploy/OptiDesk-Setup-1.0.2.exe";
+const PACKAGE_NAME = "OptiDesk-Setup-1.0.2.exe";
+const PACKAGE_VERSION = "1.0.2";
+const PACKAGE_SIZE = 130988954; // 安装包字节数
 const PACKAGE_URL = "https://jinzhong2903.me/1?op=download";
 
 const NO_STORE = {
