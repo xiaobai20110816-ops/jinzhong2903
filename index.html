@@ -29,7 +29,7 @@
   <noscript><link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap"></noscript>
   <link rel="stylesheet" href="assets/css/base.css">
   <link rel="stylesheet" href="assets/css/layout.css?v=20261205b">
-  <link rel="stylesheet" href="assets/css/home.css">
+  <link rel="stylesheet" href="assets/css/home.css?v=20261206">
   <!-- 留言板板块复用 103 纪事 的样式 -->
   <link rel="stylesheet" href="assets/css/story.css">
   <!-- 视频卡片(首页合并流里会有视频卡片) -->
@@ -68,6 +68,11 @@
         <div class="poster-rule" aria-hidden="true"></div>
         <p class="poster-tagline"></p>
         <p class="poster-year"></p>
+        <!-- OptiDesk 下载入口:主页唯一的下载按钮,链接由后台 /1 302 到最新安装包 -->
+        <div class="poster-download">
+          <a class="pd-btn" href="https://jinzhong2903.me/1?op=download" aria-label="下载 OptiDesk Windows 安装版">下载 OptiDesk</a>
+          <p class="pd-sub">动态壁纸 + 桌面控制台 · Windows 安装版</p>
+        </div>
       </div>
       <button class="scroll-hint" id="scroll-hint" type="button" aria-label="进入内容">
         <span>SCROLL</span>
@@ -353,7 +358,11 @@
       document.getElementById("scroll-hint").addEventListener("click", (e) => {
         e.stopPropagation(); go();
       });
-      document.getElementById("poster").addEventListener("click", go);
+      document.getElementById("poster").addEventListener("click", (e) => {
+        // 点下载入口时不要触发整屏"滚到内容区"
+        if (e.target.closest(".poster-download")) return;
+        go();
+      });
     })();
 
     // ========== 顶部导航:滚动过首屏后由透明变为实底 ==========

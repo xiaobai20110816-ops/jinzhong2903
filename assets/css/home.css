@@ -270,6 +270,50 @@ body.poster .site-header:not(.is-scrolled) {
   animation: fadeUp 1.2s 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* OptiDesk 下载:海报里唯一的下载入口,金色主按钮 + 一行版本说明 */
+.poster-download {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 11px;
+  margin-top: 34px;
+  animation: fadeUp 1.2s 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  cursor: default;
+}
+.pd-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 190px;
+  padding: 14px 32px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ffe9a8 0%, var(--gold) 48%, var(--gold-2) 100%);
+  color: #17110a;
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  box-shadow:
+    0 14px 36px rgba(240, 185, 11, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  transition: transform 0.25s ease, box-shadow 0.25s ease, filter 0.25s ease;
+}
+.pd-btn:hover {
+  transform: translateY(-2px) scale(1.03);
+  filter: brightness(1.05);
+  box-shadow:
+    0 20px 48px rgba(240, 185, 11, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.62);
+}
+.pd-btn:active { transform: translateY(0) scale(0.99); }
+.pd-sub {
+  margin: 0;
+  font-family: var(--font-latin);
+  font-size: 0.68rem;
+  letter-spacing: 0.18em;
+  color: rgba(255, 255, 255, 0.5);
+}
+
 /* SCROLL 提示:一枚玻璃胶囊 */
 .scroll-hint {
   position: absolute;
@@ -754,6 +798,7 @@ body.leaving .page-veil { opacity: 1; }
   .poster-rule,
   .poster-tagline,
   .poster-year,
+  .poster-download,
   .scroll-hint { animation-duration: 1ms; animation-delay: 0ms; }
 }
 
@@ -774,6 +819,9 @@ body.leaving .page-veil { opacity: 1; }
 @media (max-width: 480px) {
   .poster-tagline { letter-spacing: 4px; text-indent: 4px; }
   .poster-year { letter-spacing: 6px; text-indent: 6px; }
+  .poster-download { margin-top: 28px; gap: 9px; }
+  .pd-btn { min-width: 172px; padding: 13px 26px; font-size: 0.84rem; }
+  .pd-sub { font-size: 0.62rem; letter-spacing: 0.12em; }
   .dorm-mini { width: 216px; }
   .showcase-head .en { display: none; }
 }
