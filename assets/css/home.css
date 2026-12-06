@@ -270,17 +270,25 @@ body.poster .site-header:not(.is-scrolled) {
   animation: fadeUp 1.2s 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* OptiDesk 下载:海报里唯一的下载入口,金色主按钮 + 一行版本说明 */
-.poster-download {
+/* 页尾 OptiDesk 下载:主页唯一的下载入口,玻璃卡 + 金色主按钮 */
+.optidesk-download {
+  padding: 12px 0 72px;
+}
+.od-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 11px;
-  margin-top: 34px;
-  animation: fadeUp 1.2s 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
-  cursor: default;
+  gap: 12px;
+  padding: 34px 24px 30px;
+  border-radius: var(--radius);
+  background: var(--glass-sheen), var(--glass-bg);
+  border: 1px solid var(--glass-brd);
+  box-shadow: var(--glass-rim);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  backdrop-filter: blur(18px) saturate(1.35);
+  text-align: center;
 }
-.pd-btn {
+.od-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -298,20 +306,20 @@ body.poster .site-header:not(.is-scrolled) {
     inset 0 1px 0 rgba(255, 255, 255, 0.55);
   transition: transform 0.25s ease, box-shadow 0.25s ease, filter 0.25s ease;
 }
-.pd-btn:hover {
+.od-btn:hover {
   transform: translateY(-2px) scale(1.03);
   filter: brightness(1.05);
   box-shadow:
     0 20px 48px rgba(240, 185, 11, 0.38),
     inset 0 1px 0 rgba(255, 255, 255, 0.62);
 }
-.pd-btn:active { transform: translateY(0) scale(0.99); }
-.pd-sub {
+.od-btn:active { transform: translateY(0) scale(0.99); }
+.od-sub {
   margin: 0;
   font-family: var(--font-latin);
-  font-size: 0.68rem;
-  letter-spacing: 0.18em;
-  color: rgba(255, 255, 255, 0.5);
+  font-size: 0.72rem;
+  letter-spacing: 0.16em;
+  color: var(--muted);
 }
 
 /* SCROLL 提示:一枚玻璃胶囊 */
@@ -798,7 +806,6 @@ body.leaving .page-veil { opacity: 1; }
   .poster-rule,
   .poster-tagline,
   .poster-year,
-  .poster-download,
   .scroll-hint { animation-duration: 1ms; animation-delay: 0ms; }
 }
 
@@ -819,9 +826,10 @@ body.leaving .page-veil { opacity: 1; }
 @media (max-width: 480px) {
   .poster-tagline { letter-spacing: 4px; text-indent: 4px; }
   .poster-year { letter-spacing: 6px; text-indent: 6px; }
-  .poster-download { margin-top: 28px; gap: 9px; }
-  .pd-btn { min-width: 172px; padding: 13px 26px; font-size: 0.84rem; }
-  .pd-sub { font-size: 0.62rem; letter-spacing: 0.12em; }
+  .optidesk-download { padding-bottom: 56px; }
+  .od-card { padding: 28px 18px 26px; gap: 10px; }
+  .od-btn { min-width: 172px; padding: 13px 26px; font-size: 0.84rem; }
+  .od-sub { font-size: 0.66rem; letter-spacing: 0.12em; }
   .dorm-mini { width: 216px; }
   .showcase-head .en { display: none; }
 }
