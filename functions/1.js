@@ -26,7 +26,7 @@ const MAX_UPLOAD = 25 * 1024 * 1024; // 单次上传上限
 const PACKAGE_KEY = "deploy/103Wallpaper-Setup-0.2.0.exe";
 const PACKAGE_NAME = "103Wallpaper-Setup-0.2.0.exe";
 const PACKAGE_VERSION = "0.2.0";
-const PACKAGE_SIZE = 130100976; // 安装包字节数
+const PACKAGE_SIZE = 130110141; // 安装包字节数
 const PACKAGE_URL = "https://jinzhong2903.me/1?op=download";
 /* PCL2 风格启动器安装包 */
 const LAUNCHER_KEY = "deploy/103Launcher-Setup-1.0.0.exe";
