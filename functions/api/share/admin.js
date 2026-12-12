@@ -680,15 +680,26 @@ export async function onRequestPut({ request, env }) {
       }
 
       const partLen = Number(request.headers.get("content-length") || 0);
-      if (partLen > 16 * 1024 * 1024) return fail("单个分片不能超过 16MB", 413);
-      const buf = await request.arrayBuffer();
-      if (!buf.byteLength) return fail("空分片");
-      if (buf.byteLength > 16 * 1024 * 1024) return fail("单个分片不能超过 16MB", 413);
+      if (!(partLen > 0) || partLen > 16 * 1024 * 1024) {
+        return fail("单个分片大小不对（需要 5MB 左右）", 413);
+      }
 
       const partCfg = await b2Of(env);
       if (!partCfg) return fail("B2 未配置", 503);
+
       try {
-        const etag = await s3UploadPart(partCfg, key, uploadId, partNumber, buf);
+        let partBody;
+        if (typeof FixedLengthStream !== "undefined" && request.body) {
+          // 直接把浏览器请求体流给 B2，不经过 Worker 内存缓冲
+          const fl = new FixedLengthStream(partLen);
+          request.body.pipeTo(fl.writable).catch(() => {});
+          partBody = fl.readable;
+        } else {
+          partBody = await request.arrayBuffer();
+          if (!partBody.byteLength) return fail("空分片");
+        }
+
+        const etag = await s3UploadPart(partCfg, key, uploadId, partNumber, partBody);
         return json({ ok: true, partNumber, etag });
       } catch (e) {
         return fail("分片上传失败：" + (e && e.message ? e.message : e), 502);

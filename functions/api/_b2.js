@@ -233,7 +233,7 @@ async function s3Request(cfg, opts) {
   return fetch("https://" + host + path + (query ? "?" + query : ""), {
     method: opts.method,
     headers,
-    body: bodyBytes || undefined,
+    body: opts.bodyStream || bodyBytes || undefined,
   });
 }
 
@@ -261,20 +261,15 @@ export async function s3CreateMultipart(cfg, key) {
   return m[1];
 }
 
-export async function s3UploadPart(cfg, key, uploadId, partNumber, bytes) {
-  const make = (unsignedPayload) =>
-    s3Request(cfg, {
-      method: "PUT",
-      key,
-      query: { partNumber: String(partNumber), uploadId: uploadId },
-      body: bytes,
-      contentType: "application/octet-stream",
-      unsignedPayload,
-    });
-
-  // 先不哈希请求体（省 CPU）；B2 不接受时再退回标准签名
-  let res = await make(true);
-  if (!res.ok) res = await make(false);
+export async function s3UploadPart(cfg, key, uploadId, partNumber, body) {
+  const res = await s3Request(cfg, {
+    method: "PUT",
+    key,
+    query: { partNumber: String(partNumber), uploadId: uploadId },
+    bodyStream: body,
+    contentType: "application/octet-stream",
+    unsignedPayload: true,
+  });
 
   if (!res.ok) throw new Error(await s3Error(res));
   const etag = res.headers.get("etag") || "";
