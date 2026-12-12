@@ -503,8 +503,8 @@
       const type = f.type || (isRaw ? "image/x-sony-arw" : "");
       const format = isRaw ? "arw" : "jpg";
 
-      // 大图（>40MB）走同源分片：不依赖 B2 CORS，也不用 70MB 一次性塞进中转
-      if (f.size > 40 * 1024 * 1024) {
+      // 大图（>8MB）走同源分片：不依赖 B2 CORS，也不用一次性塞进中转
+      if (f.size > 8 * 1024 * 1024) {
         setStatus(item, "申请分片上传…");
         setProgress(item, 0.08);
         const started = await api("mpu-start", {
