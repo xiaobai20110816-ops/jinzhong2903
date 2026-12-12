@@ -372,10 +372,28 @@ export async function b2Of(env) {
    分享原图是实时值，other 是快照值，两者相加就是当前整桶估算 */
 let usageCache = null;
 const USAGE_TTL = 5 * 60 * 1000;
+const USAGE_KV = "share_bucket_usage";
 
-export async function bucketUsage(cfg, shareBytes) {
+export async function bucketUsage(cfg, shareBytes, env) {
   const now = Date.now();
   if (usageCache && now - usageCache.at < USAGE_TTL) return usageCache;
+
+  // 跨 isolate 也复用同一份快照，避免每次管理页请求都重新列 1 万个对象
+  if (env && env.STORY_KV) {
+    try {
+      const s = await env.STORY_KV.get(USAGE_KV);
+      if (s) {
+        const cached = JSON.parse(s);
+        if (cached && now - cached.at < USAGE_TTL) {
+          usageCache = cached;
+          return cached;
+        }
+      }
+    } catch (e) {
+      /* KV 不可用时继续实时统计 */
+    }
+  }
+
   try {
     const u = await s3Usage(cfg);
     const total = Number(u.bytes || 0);
@@ -398,6 +416,10 @@ export async function bucketUsage(cfg, shareBytes) {
       other: 0,
       error: e && e.message ? e.message : "列桶失败",
     };
+  }
+
+  if (env && env.STORY_KV && usageCache.ok) {
+    env.STORY_KV.put(USAGE_KV, JSON.stringify(usageCache), { expirationTtl: 600 }).catch(() => {});
   }
   return usageCache;
 }

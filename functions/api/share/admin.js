@@ -37,7 +37,7 @@ import {
   MAX_ORIG,
   DEFAULT_QUOTA,
 } from "./_lib.js";
-import { s3Put, s3Get, s3Delete, s3CreateMultipart, s3UploadPart, s3CompleteMultipart, s3AbortMultipart } from "../_b2.js";
+import { s3Put, s3PutStream, s3Get, s3Delete, s3CreateMultipart, s3UploadPart, s3CompleteMultipart, s3AbortMultipart } from "../_b2.js";
 import { readTiffMeta, TiffError } from "./_tiff.js";
 
 const KEY_RE = /^[a-f0-9]{16,64}$/i;
@@ -140,11 +140,11 @@ async function handle(request, env, body) {
 
     const settings = await getSettings(env.DB);
     const stats = await photoStats(env.DB);
-    const bucket = await bucketUsage(cfg, stats.bytes);
-    const q = quotaInfo(settings, stats, bucket.other);
+    // 上传热路径不再列整个桶（上万个对象会吃 CPU），只按分享自身用量算
+    const q = quotaInfo(settings, stats, 0);
     if (q.used + size > q.quota) {
       return fail(
-        "B2 余额不足：这张 " + fmtBytes(size) + "，整桶剩余 " + fmtBytes(q.left) +
+        "B2 余额不足：这张 " + fmtBytes(size) + "，分享剩余 " + fmtBytes(q.left) +
           "。可删旧照片或在设置里提高额度",
         413
       );
@@ -239,7 +239,7 @@ async function handle(request, env, body) {
     const settings = await getSettings(env.DB);
     const stats = await photoStats(env.DB);
     const cfg = await b2Of(env);
-    const bucket = cfg ? await bucketUsage(cfg, stats.bytes) : null;
+    const bucket = cfg ? await bucketUsage(cfg, stats.bytes, env) : null;
     return json({
       ok: true,
       authed: true,
@@ -256,7 +256,7 @@ async function handle(request, env, body) {
     const settings = await getSettings(env.DB);
     const stats = await photoStats(env.DB);
     const cfg = await b2Of(env);
-    const bucket = cfg ? await bucketUsage(cfg, stats.bytes) : null;
+    const bucket = cfg ? await bucketUsage(cfg, stats.bytes, env) : null;
     const { results } = await env.DB.prepare(
       "SELECT * FROM share_photos ORDER BY created_at DESC"
     ).all();
@@ -295,18 +295,16 @@ async function handle(request, env, body) {
 
     const settings = await getSettings(env.DB);
     const stats = await photoStats(env.DB);
-    const bucket = await bucketUsage(cfg, stats.bytes);
-    const q = quotaInfo(settings, stats, bucket.other);
+    // 上传热路径不列桶，按分享自身用量校验
+    const q = quotaInfo(settings, stats, 0);
     if (q.used + size > q.quota) {
       return fail(
         "B2 余额不足：这一张 " +
           fmtBytes(size) +
-          "，整桶剩余 " +
+          "，分享剩余 " +
           fmtBytes(q.left) +
           "（额度 " +
           fmtBytes(q.quota) +
-          "，桶里其他内容 " +
-          fmtBytes(q.other) +
           "）。可删旧照片或在设置里提高额度",
         413
       );
@@ -590,7 +588,7 @@ async function handle(request, env, body) {
     const cur = await getSettings(env.DB);
     const stats = await photoStats(env.DB);
     const cfg = await b2Of(env);
-    const bucket = cfg ? await bucketUsage(cfg, stats.bytes) : null;
+    const bucket = cfg ? await bucketUsage(cfg, stats.bytes, env) : null;
     const usedTotal = stats.bytes + Number((bucket && bucket.other) || 0);
 
     const title = body.title === undefined ? cur.title : str(body.title, 60).trim() || cur.title;
@@ -711,11 +709,9 @@ export async function onRequestPut({ request, env }) {
     if (!UPLOAD_KEY_RE.test(key)) return fail("上传 key 不合法", 400);
 
     const len = Number(request.headers.get("content-length") || 0);
-    if (len > MAX_ORIG) return fail("单次上传不能超过 70MB", 413);
-
-    const buf = await request.arrayBuffer();
-    if (!buf.byteLength) return fail("空文件");
-    if (buf.byteLength > MAX_ORIG) return fail("单次上传不能超过 70MB", 413);
+    if (!(len > 0) || len > MAX_ORIG) {
+      return fail("单次上传大小不对（需小于 70MB）", 413);
+    }
 
     const cfg = await b2Of(env);
     if (!cfg) return fail("B2 未配置", 503);
@@ -728,8 +724,19 @@ export async function onRequestPut({ request, env }) {
           ? "image/webp"
           : type || "application/octet-stream";
 
-    await s3Put(cfg, key, buf, ct);
-    return json({ ok: true, key, size: buf.byteLength });
+    let body;
+    if (typeof FixedLengthStream !== "undefined" && request.body) {
+      // 浏览器请求体直接流给 B2，不经过 Worker 内存缓冲
+      const fl = new FixedLengthStream(len);
+      request.body.pipeTo(fl.writable).catch(() => {});
+      body = fl.readable;
+    } else {
+      body = await request.arrayBuffer();
+      if (!body.byteLength) return fail("空文件");
+    }
+
+    await s3PutStream(cfg, key, body, len, ct);
+    return json({ ok: true, key, size: len });
   } catch (e) {
     return fail("中转上传失败：" + (e && e.message ? e.message : String(e)), 500);
   }

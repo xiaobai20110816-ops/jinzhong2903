@@ -248,6 +248,19 @@ export async function s3Put(cfg, key, bytes, contentType) {
   return true;
 }
 
+/* 流式 PUT：请求体直接从浏览器流转给 B2，不读进 Worker 内存，也不做 SHA256 */
+export async function s3PutStream(cfg, key, body, contentLength, contentType) {
+  const res = await s3Request(cfg, {
+    method: "PUT",
+    key,
+    bodyStream: body,
+    contentType: contentType || "application/octet-stream",
+    unsignedPayload: true,
+  });
+  if (!res.ok) throw new Error(await s3Error(res));
+  return true;
+}
+
 /* ---------- 分片上传（B2 S3 Multipart） ----------
    浏览器只和本站 Function 通信，Function 再调 B2，
    所以不需要给桶配 CORS，也不受单次 5GB PUT 的限制。 */
