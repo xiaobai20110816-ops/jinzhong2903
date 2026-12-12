@@ -35,6 +35,7 @@ import {
   fail,
   json,
   MAX_ORIG,
+  MAX_ARW,
   DEFAULT_QUOTA,
 } from "./_lib.js";
 import { s3Put, s3Get, s3Delete, s3CreateMultipart, s3UploadPart, s3CompleteMultipart, s3AbortMultipart } from "../_b2.js";
@@ -128,11 +129,13 @@ async function handle(request, env, body) {
     if (!ext) return fail("只支持 JPG / PNG / WebP / ARW / TIFF");
 
     const size = Number(body.size || 0);
-    const limit = format === "tiff" ? MAX_TIFF : MAX_ORIG;
+    const limit = format === "tiff" ? MAX_TIFF : format === "arw" ? MAX_ARW : MAX_ORIG;
     if (!(size > 0) || size > limit) {
       return fail(
         format === "tiff"
           ? "超高清 TIFF 需小于 20GB"
+          : format === "arw"
+          ? "RAW 原片需小于 " + Math.round(MAX_ARW / 1048576) + "MB"
           : "单张照片需小于 " + Math.round(MAX_ORIG / 1048576) + "MB",
         413
       );
@@ -287,11 +290,13 @@ async function handle(request, env, body) {
     if (!ext) return fail("只支持 JPG / PNG / WebP / ARW / TIFF");
 
     const size = Number(body.size || 0);
-    const limit = format === "tiff" ? MAX_TIFF_SINGLE : MAX_ORIG;
+    const limit = format === "tiff" ? MAX_TIFF_SINGLE : format === "arw" ? MAX_ARW : MAX_ORIG;
     if (!(size > 0) || size > limit) {
       return fail(
         format === "tiff"
           ? "超高清 TIFF 请用分片上传（单次直传上限 4.9GB）"
+          : format === "arw"
+          ? "RAW 原片需小于 " + Math.round(MAX_ARW / 1048576) + "MB"
           : "单张原图需小于 " + Math.round(MAX_ORIG / 1048576) + "MB",
         413
       );
@@ -346,7 +351,7 @@ async function handle(request, env, body) {
     if (!ext) return fail("只支持 JPG / PNG / WebP / ARW / TIFF");
 
     const size = Number(body.size || 0);
-    const limit = format === "tiff" ? MAX_TIFF : MAX_ORIG;
+    const limit = format === "tiff" ? MAX_TIFF : format === "arw" ? MAX_ARW : MAX_ORIG;
     if (!(size > 0) || size > limit) return fail("原图大小不对", 413);
 
     const name = str(body.name || "未命名", 200).replace(/[\\\r\n\t]/g, " ").trim() || "未命名";

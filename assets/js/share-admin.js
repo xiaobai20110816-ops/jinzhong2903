@@ -9,6 +9,7 @@
 
   const $ = (s, r) => (r || document).querySelector(s);
   const MAX_SIZE = 70 * 1024 * 1024;
+  const MAX_RAW_SIZE = 100 * 1024 * 1024;
   const GB = 1024 * 1024 * 1024;
   const OK_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
@@ -369,9 +370,9 @@
       if (!isRaw && !OK_TYPES.includes(f.type)) {
         item.status = "error";
         item.msg = "不支持的格式";
-      } else if (f.size > MAX_SIZE) {
+      } else if (f.size > (isRaw ? MAX_RAW_SIZE : MAX_SIZE)) {
         item.status = "error";
-        item.msg = "超过 70MB";
+        item.msg = isRaw ? "超过 100MB" : "超过 70MB";
       } else if (!f.size) {
         item.status = "error";
         item.msg = "空文件";
