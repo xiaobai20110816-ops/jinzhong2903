@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap"></noscript>
   <link rel="stylesheet" href="assets/css/base.css">
-  <link rel="stylesheet" href="assets/css/share.css?v=20261212e">
+  <link rel="stylesheet" href="assets/css/share.css?v=20261212f">
 </head>
 <body class="admin-page">
   <header class="admin-top">
@@ -126,6 +126,29 @@
 
       <section class="admin-card">
         <div class="admin-h">
+          <h2>超高清 TIFF</h2>
+          <div class="right">
+            <span class="hint" id="tiff-hint" style="margin:0">分块 + 金字塔 · ≤ 4.9GB</span>
+          </div>
+        </div>
+        <div class="drop" id="tiff-drop">
+          拖一个 .tif / .tiff 到这里，或 <label for="tiff-file">选择文件</label>
+          <small>目标结构：分块（tiled）+ 至少 2 层金字塔（overviews），Deflate / LZW，8/16-bit RGB，chunky，正方形瓦片。结构不对会直接告诉你原因。</small>
+          <input id="tiff-file" type="file" accept=".tif,.tiff" hidden>
+        </div>
+        <div class="upload-actions">
+          <button class="btn pri sm" id="tiff-start" type="button">上传并解析</button>
+          <span class="overall" id="tiff-name">未选择文件</span>
+        </div>
+        <div class="qbar" style="margin-top:10px"><i id="tiff-bar"></i></div>
+        <p class="hint" id="tiff-status" hidden></p>
+        <div class="notice" id="tiff-note" hidden>
+          <b>TIFF 必须直传 B2：</b>几百 MB 到几 GB 的文件走不了服务器中转。请先在 B2 桶配好 CORS（允许 PUT / GET / HEAD，来源两个站点域名，暴露 ETag）。
+        </div>
+      </section>
+
+      <section class="admin-card">
+        <div class="admin-h">
           <h2>照片管理</h2>
           <div class="right">
             <button class="btn sm ghost" id="select-all" type="button">全选</button>
@@ -141,7 +164,7 @@
 
   <div class="notice" id="toast" hidden style="position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:300;margin:0;max-width:90vw"></div>
 
-  <script src="assets/js/exif.js?v=20261212e"></script>
-  <script src="assets/js/share-admin.js?v=20261212e"></script>
+  <script src="assets/js/exif.js?v=20261212f"></script>
+  <script src="assets/js/share-admin.js?v=20261212f"></script>
 </body>
 </html>

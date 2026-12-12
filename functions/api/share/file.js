@@ -39,7 +39,7 @@ export async function onRequestGet({ request, env }) {
   }
 
   const row = await env.DB.prepare(
-    "SELECT id, name, orig_key, thumb_key, preview_key, hidden FROM share_photos WHERE id = ?"
+    "SELECT id, name, orig_key, thumb_key, preview_key, hidden, format FROM share_photos WHERE id = ?"
   )
     .bind(id)
     .first();
@@ -55,6 +55,18 @@ export async function onRequestGet({ request, env }) {
   if (!cfg) return fail("B2 未配置", 503);
 
   if (variant === "orig") {
+    // 超高清 TIFF 可能有几 GB，直接 302 到 B2，避免 Function 长时间转发
+    if (url.searchParams.get("dl") === "1" && row.format === "tiff") {
+      const location = await s3Presign(cfg, "GET", row.orig_key, 3600, row.name || "photo.tif");
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location,
+          "cache-control": "no-store",
+          "x-robots-tag": "noindex, nofollow",
+        },
+      });
+    }
     // 下载：Function 流式转发，自己写 Content-Disposition，中文文件名也能保住
     if (url.searchParams.get("dl") === "1") {
       return serveObject(

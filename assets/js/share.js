@@ -17,6 +17,8 @@
     sort: "new",
     quality: "preview",
     idx: -1,
+    pano: null,
+    panoPhoto: null,
   };
 
   const el = {
@@ -45,6 +47,18 @@
     lbClose: $("#lb-close"),
     lbQ: $("#lb-q"),
     copy: $("#copy-link"),
+
+    pano: $("#pano"),
+    panoStage: $("#pano-stage"),
+    panoName: $("#pano-name"),
+    panoMeta: $("#pano-meta"),
+    panoDl: $("#pano-dl"),
+    panoStatus: $("#pano-status"),
+    panoClose: $("#pano-close"),
+    panoZoomIn: $("#pano-zoom-in"),
+    panoZoomOut: $("#pano-zoom-out"),
+    panoReset: $("#pano-reset"),
+    panoFull: $("#pano-full"),
   };
 
   /* ---------------------------------------------------------- 工具 */
@@ -55,6 +69,14 @@
     if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
     if (n < 1073741824) return (n / 1048576).toFixed(1) + " MB";
     return (n / 1073741824).toFixed(2) + " GB";
+  }
+
+  function fmtPixels(n) {
+    n = Number(n || 0);
+    if (!n) return "";
+    if (n >= 1e8) return (n / 1e8).toFixed(2).replace(/\.?0+$/, "") + " 亿像素";
+    if (n >= 1e4) return (n / 1e4).toFixed(0) + " 万像素";
+    return n + " 像素";
   }
 
   function fmtDate(ms) {
@@ -174,12 +196,14 @@
   function renderFormats() {
     const total = state.photos.length;
     const arw = state.photos.filter((p) => p.format === "arw").length;
-    const jpg = total - arw;
+    const tiff = state.photos.filter((p) => p.format === "tiff").length;
+    const jpg = total - arw - tiff;
     const items = [
       { key: "", label: "全部 " + total },
       { key: "jpg", label: "JPG " + jpg },
       { key: "arw", label: "ARW " + arw },
     ];
+    if (tiff) items.push({ key: "tiff", label: "超高清 " + tiff });
     const frag = document.createDocumentFragment();
     for (const it of items) {
       const b = document.createElement("button");
@@ -208,7 +232,10 @@
 
     if (state.filter) list = list.filter((p) => String(p.album || "") === state.filter);
     if (state.format) {
-      list = list.filter((p) => (p.format === "arw" ? "arw" : "jpg") === state.format);
+      list = list.filter((p) => {
+        const key = p.format === "tiff" ? "tiff" : p.format === "arw" ? "arw" : "jpg";
+        return key === state.format;
+      });
     }
     if (q) {
       list = list.filter((p) => {
@@ -232,13 +259,17 @@
       card.className = "ph-card";
       card.setAttribute("role", "button");
       card.tabIndex = 0;
-      card.setAttribute("aria-label", (p.caption || p.name || "照片") + "，查看大图");
+      card.setAttribute(
+        "aria-label",
+        (p.caption || p.name || "照片") + (p.format === "tiff" ? "，打开超高清查看器" : "，查看大图")
+      );
       card.style.setProperty(
         "--ar",
         p.width > 0 && p.height > 0 ? p.width + " / " + p.height : "4 / 3"
       );
 
       const isRaw = p.format === "arw";
+      const isTiff = p.format === "tiff";
 
       const cap = document.createElement("span");
       cap.className = "ph-cap";
@@ -249,22 +280,25 @@
       dl.className = "ph-dl";
       dl.href = p.download;
       dl.download = p.name || "photo";
-      dl.title = isRaw ? "下载 ARW 原图" : "下载原图";
+      dl.title = isTiff ? "下载原图（TIFF）" : isRaw ? "下载 ARW 原图" : "下载原图";
       dl.setAttribute("aria-label", dl.title + " " + (p.caption || p.name || ""));
       dl.innerHTML =
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>';
       dl.addEventListener("click", (e) => e.stopPropagation());
 
-      if (isRaw) {
-        // ARW 浏览器解不了，用占位卡；点开灯箱里也只能下载
+      if (isTiff || isRaw) {
+        // ARW / TIFF 浏览器都解不了，用占位卡
         const art = document.createElement("div");
-        art.className = "raw-art";
+        art.className = "raw-art" + (isTiff ? " pano-art" : "");
         const tag = document.createElement("span");
         tag.className = "raw-tag";
-        tag.textContent = "ARW";
+        tag.textContent = isTiff ? "超高清" : "ARW";
         const sz = document.createElement("span");
         sz.className = "raw-size";
-        sz.textContent = fmtBytes(p.size);
+        sz.textContent = isTiff
+          ? fmtPixels(Number(p.width) * Number(p.height)) +
+            (p.width && p.height ? " · " + p.width + "×" + p.height : "")
+          : fmtBytes(p.size);
         art.append(tag, sz);
         card.append(art, cap, dl);
       } else {
@@ -279,11 +313,12 @@
         card.append(img, cap, dl);
       }
 
-      card.addEventListener("click", () => openAt(i));
+      const open = () => (isTiff ? openPano(p) : openAt(i));
+      card.addEventListener("click", open);
       card.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          openAt(i);
+          open();
         }
       });
       frag.append(card);
@@ -372,6 +407,122 @@
     }, 220);
   }
 
+  /* ---------------------------------------------------------- 超高清查看器 */
+
+  let osdPromise = null;
+
+  function loadOSD() {
+    if (window.OpenSeadragon) return Promise.resolve();
+    if (osdPromise) return osdPromise;
+    osdPromise = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "assets/js/vendor/openseadragon.min.js";
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error("查看器脚本加载失败，请刷新重试"));
+      document.head.append(s);
+    });
+    return osdPromise;
+  }
+
+  function setPanoStatus(text) {
+    el.panoStatus.textContent = text || "";
+    el.panoStatus.hidden = !text;
+  }
+
+  function buildTileSource(p) {
+    const meta = p.tiff;
+    const levels = meta.levels;
+    const n = levels.length;
+    const fullW = meta.width;
+    const fullH = meta.height;
+    const tile = meta.tileWidth;
+    const base = "/api/share/tile?id=" + encodeURIComponent(p.id);
+
+    const src = new OpenSeadragon.TileSource({
+      width: fullW,
+      height: fullH,
+      tileSize: tile,
+      tileOverlap: 0,
+      minLevel: 0,
+      maxLevel: n - 1,
+    });
+    // 列表按“原图 → 最小层”存；OpenSeadragon 的 level 0 是最小层，这里反过来映射
+    src.getNumLevels = () => n;
+    src.getLevelScale = (l) => levels[n - 1 - l].w / fullW;
+    src.getLevelDimensions = (l) =>
+      new OpenSeadragon.Point(levels[n - 1 - l].w, levels[n - 1 - l].h);
+    src.getNumTiles = (l) => {
+      const lv = levels[n - 1 - l];
+      return new OpenSeadragon.Point(Math.ceil(lv.w / tile), Math.ceil(lv.h / tile));
+    };
+    src.getTileUrl = (l, x, y) => base + "&l=" + (n - 1 - l) + "&x=" + x + "&y=" + y;
+    return src;
+  }
+
+  async function openPano(p) {
+    state.panoPhoto = p;
+    el.pano.hidden = false;
+    document.body.style.overflow = "hidden";
+    el.panoName.textContent = p.caption || p.name || "超高清照片";
+
+    const metaBits = [];
+    const px = Number(p.width) * Number(p.height);
+    if (px) metaBits.push(fmtPixels(px));
+    if (p.width && p.height) metaBits.push(p.width + "×" + p.height);
+    if (p.uploader) metaBits.push("上传者 " + p.uploader);
+    el.panoMeta.textContent = metaBits.join(" · ");
+
+    el.panoDl.href = p.download;
+    el.panoDl.setAttribute("download", p.name || "photo.tif");
+    el.panoDl.textContent = "下载原图" + (p.size ? " · " + fmtBytes(p.size) : "");
+    setPanoStatus("正在加载查看器…");
+
+    try {
+      await loadOSD();
+      if (!p.tiff) {
+        throw new Error("这张 TIFF 缺少金字塔索引，请在管理页重新上传后重试");
+      }
+      if (state.pano) {
+        state.pano.destroy();
+        state.pano = null;
+      }
+      el.panoStage.replaceChildren();
+      setPanoStatus("正在加载金字塔…");
+      state.pano = OpenSeadragon({
+        id: "pano-stage",
+        prefixUrl: "",
+        showNavigationControl: false,
+        showNavigator: false,
+        visibilityRatio: 0.8,
+        constrainDuringPan: true,
+        minZoomImageRatio: 0.4,
+        maxZoomPixelRatio: 1.2,
+        animationTime: 0.6,
+        immediateRender: true,
+        crossOriginPolicy: false,
+        tileSources: buildTileSource(p),
+      });
+      state.pano.addHandler("open", () => setPanoStatus(""));
+      state.pano.addHandler("tile-load-failed", (ev) => {
+        setPanoStatus("有瓦片加载失败：" + (ev && ev.message ? ev.message : "请刷新重试"));
+      });
+    } catch (e) {
+      setPanoStatus("加载失败：" + (e && e.message ? e.message : e));
+    }
+  }
+
+  function closePano() {
+    if (state.pano) {
+      state.pano.destroy();
+      state.pano = null;
+    }
+    state.panoPhoto = null;
+    el.pano.hidden = true;
+    el.panoStage.replaceChildren();
+    setPanoStatus("");
+    document.body.style.overflow = "";
+  }
+
   /* ---------------------------------------------------------- 交互 */
 
   let searchTimer = 0;
@@ -443,6 +594,24 @@
     },
     { passive: true }
   );
+
+  el.panoClose.addEventListener("click", closePano);
+  el.panoZoomIn.addEventListener("click", () => {
+    if (state.pano) state.pano.viewport.zoomBy(1.4);
+  });
+  el.panoZoomOut.addEventListener("click", () => {
+    if (state.pano) state.pano.viewport.zoomBy(0.7);
+  });
+  el.panoReset.addEventListener("click", () => {
+    if (state.pano) state.pano.viewport.goHome();
+  });
+  el.panoFull.addEventListener("click", () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (el.pano.requestFullscreen) el.pano.requestFullscreen();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !el.pano.hidden) closePano();
+  });
 
   el.copy.addEventListener("click", async () => {
     const old = el.copy.textContent;

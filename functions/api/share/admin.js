@@ -27,18 +27,22 @@ import {
   randomHex,
   publicPhoto,
   cleanExif,
+  putTiffMeta,
+  deleteTiffMeta,
+  MAX_TIFF,
   str,
   fail,
   json,
   MAX_ORIG,
   DEFAULT_QUOTA,
 } from "./_lib.js";
-import { s3Put, s3Delete } from "../_b2.js";
+import { s3Put, s3Get, s3Delete } from "../_b2.js";
+import { readTiffMeta, TiffError } from "./_tiff.js";
 
 const KEY_RE = /^[a-f0-9]{16,64}$/i;
 const HASH_RE = /^[a-f0-9]{64}$/i;
 const UPLOAD_KEY_RE =
-  /^share\/[a-f0-9]{16,64}\/(orig\.(jpg|png|webp|arw)|thumb\.jpg|preview\.jpg)$/i;
+  /^share\/[a-f0-9]{16,64}\/(orig\.(jpg|png|webp|arw|tif|tiff)|thumb\.jpg|preview\.jpg)$/i;
 
 function quotaInfo(settings, stats, otherBytes) {
   const share = Number(stats.bytes || 0);
@@ -68,6 +72,21 @@ async function bodyOf(request) {
   } catch (e) {
     return {};
   }
+}
+
+/* 把 B2 的 Range 读包装成 TIFF 解析器要的 reader */
+function tiffReader(cfg, key) {
+  return {
+    async read(pos, len) {
+      const end = pos + len - 1;
+      const res = await s3Get(cfg, key, "bytes=" + pos + "-" + end);
+      if (!res.ok) {
+        if (res.status === 416) return new Uint8Array(0);
+        throw new TiffError("读取 TIFF 失败：B2 返回 HTTP " + res.status);
+      }
+      return new Uint8Array(await res.arrayBuffer());
+    },
+  };
 }
 
 async function handle(request, env, body) {
@@ -136,13 +155,21 @@ async function handle(request, env, body) {
     if (!cfg) return fail("B2 未配置，先在 /1 的 B2 设置里接上", 503);
 
     const type = String(body.type || "").toLowerCase();
-    const format = String(body.format || "").toLowerCase() === "arw" ? "arw" : "jpg";
-    const ext = format === "arw" ? "arw" : extOfType(type);
-    if (!ext) return fail("只支持 JPG / PNG / WebP / ARW");
+    const wanted = String(body.format || "").toLowerCase();
+    const format = wanted === "arw" ? "arw" : wanted === "tiff" ? "tiff" : "jpg";
+    const ext = format === "arw" ? "arw" : format === "tiff" ? "tif" : extOfType(type);
+    if (!ext) return fail("只支持 JPG / PNG / WebP / ARW / TIFF");
 
     const size = Number(body.size || 0);
-    if (!(size > 0) || size > MAX_ORIG)
-      return fail("单张原图需小于 " + Math.round(MAX_ORIG / 1048576) + "MB", 413);
+    const limit = format === "tiff" ? MAX_TIFF : MAX_ORIG;
+    if (!(size > 0) || size > limit) {
+      return fail(
+        format === "tiff"
+          ? "超高清 TIFF 需小于 4.9GB（B2 单次上传上限 5GB）"
+          : "单张原图需小于 " + Math.round(MAX_ORIG / 1048576) + "MB",
+        413
+      );
+    }
 
     const settings = await getSettings(env.DB);
     const stats = await photoStats(env.DB);
@@ -176,7 +203,7 @@ async function handle(request, env, body) {
 
     const id = randomHex(16);
     const keys = keysOf(id, ext);
-    const urls = await signUploads(cfg, keys);
+    const urls = await signUploads(cfg, keys, format === "tiff" ? 604800 : 3600);
     return json({ ok: true, id, keys, urls });
   }
 
@@ -189,19 +216,23 @@ async function handle(request, env, body) {
     if (!KEY_RE.test(id)) return fail("照片 id 不对");
 
     const type = String(body.type || "").toLowerCase();
-    const format = String(body.format || "").toLowerCase() === "arw" ? "arw" : "jpg";
-    const ext = format === "arw" ? "arw" : extOfType(type);
-    if (!ext) return fail("只支持 JPG / PNG / WebP / ARW");
+    const wanted = String(body.format || "").toLowerCase();
+    const format = wanted === "arw" ? "arw" : wanted === "tiff" ? "tiff" : "jpg";
+    const ext = format === "arw" ? "arw" : format === "tiff" ? "tif" : extOfType(type);
+    if (!ext) return fail("只支持 JPG / PNG / WebP / ARW / TIFF");
 
     const size = Number(body.size || 0);
-    if (!(size > 0) || size > MAX_ORIG) return fail("原图大小不对", 413);
+    const limit = format === "tiff" ? MAX_TIFF : MAX_ORIG;
+    if (!(size > 0) || size > limit) return fail("原图大小不对", 413);
 
     const name = str(body.name || "未命名", 200).replace(/[\\\r\n\t]/g, " ").trim() || "未命名";
     const caption = str(body.caption || "", 500).trim();
     const album = str(body.album || "", 60).trim();
     const uploader = str(body.uploader || "", 40).replace(/[\r\n\t]/g, " ").trim();
-    const width = Math.max(0, Math.min(200000, parseInt(body.width, 10) || 0));
-    const height = Math.max(0, Math.min(200000, parseInt(body.height, 10) || 0));
+    const width0 = Math.max(0, Math.min(200000, parseInt(body.width, 10) || 0));
+    const height0 = Math.max(0, Math.min(200000, parseInt(body.height, 10) || 0));
+    let width = width0;
+    let height = height0;
     let hash = String(body.hash || "").toLowerCase();
     if (hash && !HASH_RE.test(hash)) return fail("hash 格式不对");
     if (!hash) hash = "";
@@ -210,9 +241,9 @@ async function handle(request, env, body) {
     const exifJson = exif ? JSON.stringify(exif) : null;
 
     const keys = keysOf(id, ext);
-    // ARW 没有缩略图/预览图，只存原图
-    const thumbKey = format === "arw" ? "" : keys.thumb;
-    const previewKey = format === "arw" ? "" : keys.preview;
+    // ARW / TIFF 没有缩略图/预览图，只存原图
+    const thumbKey = format === "jpg" ? keys.thumb : "";
+    const previewKey = format === "jpg" ? keys.preview : "";
 
     if (hash) {
       const dup = await env.DB.prepare(
@@ -235,7 +266,7 @@ async function handle(request, env, body) {
     if (!okOrig) {
       return fail("原图还没传完整，请重试这一张", 409);
     }
-    if (format !== "arw") {
+    if (format === "jpg") {
       const okThumb = await objectExists(cfg, keys.thumb);
       const okPrev = await objectExists(cfg, keys.preview);
       if (!okThumb || !okPrev) {
@@ -248,6 +279,20 @@ async function handle(request, env, body) {
           409
         );
       }
+    }
+
+    // 超高清 TIFF：读文件头/IFD/瓦片表，结构不符合就报人话错误
+    let tiffMeta = null;
+    if (format === "tiff") {
+      try {
+        tiffMeta = await readTiffMeta(tiffReader(cfg, keys.orig));
+      } catch (e) {
+        await s3Delete(cfg, keys.orig).catch(() => {});
+        const msg = e instanceof TiffError ? e.message : "读取 TIFF 结构失败：" + (e.message || e);
+        return fail(msg + "（刚上传的 TIFF 已删除，不占空间）", 400);
+      }
+      width = tiffMeta.width;
+      height = tiffMeta.height;
     }
 
     try {
@@ -291,14 +336,31 @@ async function handle(request, env, body) {
           return json({ ok: true, duplicate: true, photo: adminPhoto(dup) });
         }
       }
+      if (format === "tiff") await s3Delete(cfg, keys.orig).catch(() => {});
       throw e;
+    }
+
+    if (tiffMeta) {
+      try {
+        await putTiffMeta(env, id, tiffMeta);
+      } catch (e) {
+        await env.DB.prepare("DELETE FROM share_photos WHERE id = ?").bind(id).run().catch(() => {});
+        await s3Delete(cfg, keys.orig).catch(() => {});
+        return fail("TIFF 金字塔索引保存失败：" + (e && e.message ? e.message : e), 500);
+      }
     }
 
     const row = await env.DB.prepare("SELECT * FROM share_photos WHERE id = ?")
       .bind(id)
       .first();
     if (!row) return fail("入库后读取失败，请刷新重试", 500);
-    return json({ ok: true, photo: adminPhoto(row) });
+    return json({
+      ok: true,
+      photo: adminPhoto(row),
+      tiff: tiffMeta
+        ? { levels: tiffMeta.levels.length, width: tiffMeta.width, height: tiffMeta.height }
+        : null,
+    });
   }
 
   /* ---------------- 修改单张 ---------------- */
@@ -363,7 +425,7 @@ async function handle(request, env, body) {
 
     const marks = ids.map(() => "?").join(",");
     const { results } = await env.DB.prepare(
-      "SELECT id, orig_key, thumb_key, preview_key FROM share_photos WHERE id IN (" +
+      "SELECT id, orig_key, thumb_key, preview_key, format FROM share_photos WHERE id IN (" +
         marks +
         ")"
     )
@@ -393,6 +455,9 @@ async function handle(request, env, body) {
       await env.DB.prepare("DELETE FROM share_photos WHERE id IN (" + dm + ")")
         .bind(...rows.map((r) => r.id))
         .run();
+      for (const r of rows) {
+        if (r.format === "tiff") await deleteTiffMeta(env, r.id);
+      }
     }
 
     return json({ ok: true, deleted: rows.length, warnings });

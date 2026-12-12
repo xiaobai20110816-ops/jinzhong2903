@@ -832,3 +832,133 @@
   .share-loading .sk { animation: none; }
   .ph-card img { transition: none; }
 }
+
+/* ---------------------------------------------------------- 超高清 TIFF */
+
+.raw-art.pano-art {
+  background:
+    radial-gradient(circle at 50% 35%, rgba(90, 160, 255, 0.18), transparent 62%),
+    repeating-linear-gradient(135deg, #0a1019 0 12px, #0c1522 12px 24px);
+}
+.raw-art.pano-art .raw-tag {
+  color: #8fc2ff;
+  border-color: rgba(120, 170, 255, 0.35);
+  letter-spacing: 0.1em;
+}
+
+.pano {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  display: flex;
+  flex-direction: column;
+  background: #05080e;
+}
+.pano-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(8, 12, 20, 0.92);
+  backdrop-filter: blur(14px);
+}
+.pano-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pano-info b {
+  font-size: 0.92rem;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 46vw;
+}
+.pano-info span {
+  color: var(--muted);
+  font-size: 0.7rem;
+  letter-spacing: 0.03em;
+}
+.pano-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pano-btn {
+  height: 34px;
+  min-width: 34px;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: #dbe3f2;
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.pano-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: var(--gold-line);
+}
+.pano-btn.close {
+  font-size: 1.1rem;
+  line-height: 1;
+}
+.pano-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background: #05080e;
+}
+.pano-stage .openseadragon-container {
+  width: 100% !important;
+  height: 100% !important;
+}
+.pano-status {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+  max-width: min(90vw, 560px);
+  padding: 14px 20px;
+  border-radius: 12px;
+  background: rgba(8, 12, 20, 0.88);
+  border: 1px solid var(--gold-line);
+  color: #dbe3f2;
+  font-size: 0.82rem;
+  line-height: 1.7;
+  text-align: center;
+  word-break: break-word;
+}
+
+@media (max-width: 720px) {
+  .pano-top {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .pano-info {
+    width: 100%;
+    order: 1;
+  }
+  .pano-info b { max-width: 100%; font-size: 0.84rem; }
+  .pano-actions {
+    width: 100%;
+    order: 2;
+    margin-left: 0;
+    gap: 6px;
+    justify-content: flex-start;
+  }
+  .pano-btn { height: 32px; padding: 0 9px; font-size: 0.72rem; }
+}

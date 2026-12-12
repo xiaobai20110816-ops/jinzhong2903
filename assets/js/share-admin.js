@@ -30,6 +30,8 @@
     directBlocked: false,
     b2Ready: false,
     seq: 0,
+    tiffFile: null,
+    tiffBusy: false,
   };
 
   const el = {
@@ -67,6 +69,14 @@
     queue: $("#queue"),
     corsNote: $("#cors-note"),
 
+    tiffDrop: $("#tiff-drop"),
+    tiffFile: $("#tiff-file"),
+    tiffStart: $("#tiff-start"),
+    tiffName: $("#tiff-name"),
+    tiffBar: $("#tiff-bar"),
+    tiffStatus: $("#tiff-status"),
+    tiffNote: $("#tiff-note"),
+
     adminGrid: $("#admin-grid"),
     photosEmpty: $("#photos-empty"),
     selectAll: $("#select-all"),
@@ -101,6 +111,14 @@
     if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
     if (n < 1073741824) return (n / 1048576).toFixed(1) + " MB";
     return (n / 1073741824).toFixed(2) + " GB";
+  }
+
+  function fmtPixels(n) {
+    n = Number(n || 0);
+    if (!n) return "";
+    if (n >= 1e8) return (n / 1e8).toFixed(2).replace(/\.?0+$/, "") + " 亿像素";
+    if (n >= 1e4) return (n / 1e4).toFixed(0) + " 万像素";
+    return n + " 像素";
   }
 
   function fmtDate(ms) {
@@ -646,6 +664,127 @@
     });
   }
 
+  /* ---------------------------------------------------------- 超高清 TIFF */
+
+  function setTiffStatus(text, isErr) {
+    el.tiffStatus.textContent = text || "";
+    el.tiffStatus.hidden = !text;
+    el.tiffStatus.style.color = isErr ? "#ff8f7a" : "var(--muted)";
+  }
+
+  function setTiffProgress(frac) {
+    el.tiffBar.style.width = Math.max(0, Math.min(1, frac)) * 100 + "%";
+  }
+
+  function pickTiff(file) {
+    if (!file) return;
+    if (!/\.tiff?$/i.test(file.name)) {
+      setTiffStatus("只支持 .tif / .tiff 文件", true);
+      return;
+    }
+    state.tiffFile = file;
+    el.tiffName.textContent = file.name + " · " + fmtBytes(file.size);
+    setTiffProgress(0);
+    setTiffStatus("");
+  }
+
+  el.tiffFile.addEventListener("change", () => pickTiff(el.tiffFile.files[0]));
+  ["dragenter", "dragover"].forEach((ev) =>
+    el.tiffDrop.addEventListener(ev, (e) => {
+      e.preventDefault();
+      el.tiffDrop.classList.add("over");
+    })
+  );
+  ["dragleave", "drop"].forEach((ev) =>
+    el.tiffDrop.addEventListener(ev, (e) => {
+      e.preventDefault();
+      el.tiffDrop.classList.remove("over");
+    })
+  );
+  el.tiffDrop.addEventListener("drop", (e) => {
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+      pickTiff(e.dataTransfer.files[0]);
+    }
+  });
+  el.tiffStart.addEventListener("click", () => {
+    uploadTiff().catch(() => {});
+  });
+
+  async function uploadTiff() {
+    const f = state.tiffFile;
+    if (!f) return setTiffStatus("先选一个 .tif / .tiff 文件", true);
+    if (state.tiffBusy) return;
+    if (f.size > 4900 * 1000 * 1000) {
+      return setTiffStatus("文件超过 4.9GB（B2 单次上传上限 5GB）", true);
+    }
+
+    state.tiffBusy = true;
+    el.tiffStart.disabled = true;
+    el.tiffNote.hidden = true;
+    setTiffProgress(0.01);
+    setTiffStatus("申请上传…");
+
+    try {
+      const signed = await api("sign", {
+        name: f.name,
+        size: f.size,
+        type: "image/tiff",
+        format: "tiff",
+        hash: "",
+      });
+      if (signed.duplicate) {
+        setTiffStatus("这张 TIFF 已经在库里了", false);
+        return;
+      }
+
+      setTiffStatus("上传中… " + fmtBytes(f.size) + "，请保持页面打开");
+      await xhrPut(
+        signed.urls.orig,
+        f,
+        "image/tiff",
+        (p) => setTiffProgress(0.02 + p * 0.88),
+        false
+      );
+
+      setTiffProgress(0.92);
+      setTiffStatus("上传完成，正在解析金字塔…");
+      const j = await api("finish", {
+        id: signed.id,
+        format: "tiff",
+        type: "image/tiff",
+        size: f.size,
+        name: f.name,
+        width: 0,
+        height: 0,
+        hash: "",
+        album: (el.album.value || "").trim(),
+        uploader: (el.uploader.value || "").trim(),
+        exif: null,
+      });
+
+      setTiffProgress(1);
+      setTiffStatus(
+        "完成：识别到 " + j.tiff.levels + " 层金字塔，" +
+          j.tiff.width + "×" + j.tiff.height +
+          "（" + fmtPixels(j.tiff.width * j.tiff.height) + "）",
+        false
+      );
+      state.tiffFile = null;
+      el.tiffFile.value = "";
+      el.tiffName.textContent = "未选择文件";
+      await loadAll(false);
+    } catch (e) {
+      setTiffProgress(0);
+      setTiffStatus(e.message || "上传失败", true);
+      if (/CORS|网络|Failed|跨域|请求/i.test(String(e.message || ""))) {
+        el.tiffNote.hidden = false;
+      }
+    } finally {
+      state.tiffBusy = false;
+      el.tiffStart.disabled = false;
+    }
+  }
+
   /* ---------------------------------------------------------- 照片管理 */
 
   function renderPhotos() {
@@ -662,15 +801,18 @@
     const wrap = document.createElement("div");
     wrap.className = "thumb-wrap";
 
-    if (p.format === "arw") {
+    const isTiff = p.format === "tiff";
+    if (isTiff || p.format === "arw") {
       const art = document.createElement("div");
-      art.className = "raw-art";
+      art.className = "raw-art" + (isTiff ? " pano-art" : "");
       const tag = document.createElement("span");
       tag.className = "raw-tag";
-      tag.textContent = "ARW";
+      tag.textContent = isTiff ? "超高清" : "ARW";
       const sz = document.createElement("span");
       sz.className = "raw-size";
-      sz.textContent = fmtBytes(p.size);
+      sz.textContent = isTiff
+        ? fmtPixels(Number(p.width) * Number(p.height))
+        : fmtBytes(p.size);
       art.append(tag, sz);
       wrap.append(art);
     } else {
@@ -693,8 +835,8 @@
     wrap.append(pick);
 
     const fmt = document.createElement("span");
-    fmt.className = "fmt" + (p.format === "arw" ? " raw" : "");
-    fmt.textContent = p.format === "arw" ? "ARW" : "JPG";
+    fmt.className = "fmt" + (isTiff || p.format === "arw" ? " raw" : "");
+    fmt.textContent = isTiff ? "TIFF" : p.format === "arw" ? "ARW" : "JPG";
     wrap.append(fmt);
 
     if (p.hidden) {
@@ -750,7 +892,10 @@
 
     const exifLine = document.createElement("p");
     exifLine.className = "aphoto-exif";
-    exifLine.textContent = exifSummary(p.exif) || "无相机信息";
+    exifLine.textContent = isTiff
+      ? "超高清 TIFF · " + fmtPixels(Number(p.width) * Number(p.height)) +
+        (p.width && p.height ? " · " + p.width + "×" + p.height : "")
+      : exifSummary(p.exif) || "无相机信息";
 
     body.append(cap, album, uploader, exifLine, row);
     card.append(wrap, body);

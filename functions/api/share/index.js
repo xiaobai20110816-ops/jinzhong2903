@@ -9,6 +9,7 @@
 import {
   ensureSchema,
   getSettings,
+  getTiffMeta,
   publicPhoto,
   fail,
   json,
@@ -51,6 +52,7 @@ export async function onRequestGet({ env }) {
     ).all();
 
     const rows = results || [];
+    const photos = rows.map(publicPhoto);
     const albums = [];
     const seen = new Set();
     let bytes = 0;
@@ -63,6 +65,23 @@ export async function onRequestGet({ env }) {
       }
     }
 
+    // 超高清 TIFF 附带层级尺寸，前端据此构建瓦片查看器
+    await Promise.all(
+      photos
+        .filter((p) => p.format === "tiff")
+        .map(async (p) => {
+          const m = await getTiffMeta(env, p.id);
+          p.tiff = m
+            ? {
+                width: m.width,
+                height: m.height,
+                tileWidth: m.tileWidth,
+                levels: m.levels.map((l) => ({ w: l.w, h: l.h })),
+              }
+            : null;
+        })
+    );
+
     return json(
       {
         ok: true,
@@ -72,7 +91,7 @@ export async function onRequestGet({ env }) {
           active: settings.active,
           expires_at: settings.expires_at,
         },
-        photos: rows.map(publicPhoto),
+        photos,
         albums,
         stats: { count: rows.length, bytes },
       },

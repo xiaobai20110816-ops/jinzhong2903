@@ -14,7 +14,8 @@ import { b2Config, s3Get, s3Put, s3Delete, s3List, s3Presign, s3Head, s3Usage } 
 export const COOKIE = "c103_share";
 export const SESSION_MAX = 86400; // 24 小时
 export const DEFAULT_QUOTA = 10 * 1024 * 1024 * 1024; // 10 GiB = B2 免费额度
-export const MAX_ORIG = 40 * 1024 * 1024; // 单张原图上限 40MB
+export const MAX_ORIG = 40 * 1024 * 1024; // 单张照片上限 40MB
+export const MAX_TIFF = 4900 * 1000 * 1000; // 超高清 TIFF 上限 4.9GB（B2 单次 PUT 上限 5GB）
 export const DEFAULT_DAYS = 30; // 默认开放 30 天
 export const KEY_PREFIX = "share/";
 export const TYPES = {
@@ -330,7 +331,7 @@ export function publicPhoto(row) {
     created_at: Number(row.created_at),
     exif: parseExif(row.exif),
     uploader: String(row.uploader || ""),
-    format: row.format === "arw" ? "arw" : "jpg",
+    format: row.format === "arw" ? "arw" : row.format === "tiff" ? "tiff" : "jpg",
     thumb: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=thumb",
     preview: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=preview",
     original: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=orig",
@@ -365,8 +366,7 @@ export async function b2Of(env) {
   return null;
 }
 
-/* B2 桶的真实占用。整桶列一遍要 1~10 次子请求，所以缓存 5 分钟：
-   - total：桶里所有对象的字节数（故事图片/视频、安装包、本分享都算）
+/* B2 桶的真实占用。整桶列一遍要 1~10 次子请求，所以缓存 5 分钟：   - total：桶里所有对象的字节数（故事图片/视频、安装包、本分享都算）
    - other：除本分享原图以外的部分，用 total 减去抓取时的分享占用
    分享原图是实时值，other 是快照值，两者相加就是当前整桶估算 */
 let usageCache = null;
@@ -403,12 +403,12 @@ export async function bucketUsage(cfg, shareBytes) {
 
 /* 给管理页返回签名 URL：原图/缩略图/预览图都直传 B2。
    只签 host，浏览器可以自由带 Content-Type。 */
-export async function signUploads(cfg, keys) {
-  const expires = 3600;
+export async function signUploads(cfg, keys, expires) {
+  const exp = expires || 3600;
   return {
-    orig: await s3Presign(cfg, "PUT", keys.orig, expires),
-    thumb: await s3Presign(cfg, "PUT", keys.thumb, expires),
-    preview: await s3Presign(cfg, "PUT", keys.preview, expires),
+    orig: await s3Presign(cfg, "PUT", keys.orig, exp),
+    thumb: await s3Presign(cfg, "PUT", keys.thumb, exp),
+    preview: await s3Presign(cfg, "PUT", keys.preview, exp),
   };
 }
 
@@ -454,4 +454,34 @@ export async function listB2(cfg, prefix, maxKeys, token) {
 
 export async function deleteB2(cfg, key) {
   return s3Delete(cfg, key);
+}
+
+/* ---------------------------------------------------------- TIFF 金字塔索引
+   索引里只有每层的尺寸、瓦片网格和两个数组的位置，没有瓦片数组本身，
+   所以一个几 GB 的 TIFF 索引也只有几 KB，放 KV 正好。 */
+
+const TIFF_PREFIX = "share_tiff:";
+
+export async function putTiffMeta(env, id, meta) {
+  if (!env || !env.STORY_KV) throw new Error("服务端未绑定 KV（STORY_KV），无法保存 TIFF 索引");
+  await env.STORY_KV.put(TIFF_PREFIX + id, JSON.stringify(meta));
+}
+
+export async function getTiffMeta(env, id) {
+  if (!env || !env.STORY_KV) return null;
+  try {
+    const s = await env.STORY_KV.get(TIFF_PREFIX + id);
+    return s ? JSON.parse(s) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+export async function deleteTiffMeta(env, id) {
+  if (!env || !env.STORY_KV) return;
+  try {
+    await env.STORY_KV.delete(TIFF_PREFIX + id);
+  } catch (e) {
+    /* 忽略 */
+  }
 }

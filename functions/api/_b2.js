@@ -379,8 +379,11 @@ export async function s3Presign(cfg, method, key, expires, filename) {
     "X-Amz-SignedHeaders": "host",
   };
   if (filename) {
+    // ASCII 兜底 + RFC 5987 中文名，浏览器优先用 filename*
+    const clean = String(filename).replace(/["\\\r\n]/g, "").trim() || "download";
+    const ascii = clean.replace(/[^\x20-\x7e]/g, "_");
     query["response-content-disposition"] =
-      'attachment; filename="' + String(filename).replace(/["\\\r\n]/g, "") + '"';
+      'attachment; filename="' + ascii + "\"; filename*=UTF-8''" + encodeURIComponent(clean);
   }
 
   const queryStr = canonicalQuery(query);
