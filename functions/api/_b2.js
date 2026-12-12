@@ -350,6 +350,12 @@ export async function s3Head(cfg, key) {
   return res.ok;
 }
 
+/* 诊断用：返回 HEAD 的状态码 */
+export async function s3HeadInfo(cfg, key) {
+  const res = await s3Request(cfg, { method: "HEAD", key });
+  return { ok: res.ok, status: res.status };
+}
+
 /* 测试连接:列 1 个对象。能过就说明 SigV4 签名、桶名、Endpoint 全都对 */
 export async function s3Probe(cfg) {
   const res = await s3Request(cfg, {

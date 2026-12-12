@@ -37,7 +37,7 @@ import {
   MAX_ORIG,
   DEFAULT_QUOTA,
 } from "./_lib.js";
-import { s3Put, s3Get, s3Delete, s3CreateMultipart, s3UploadPart, s3CompleteMultipart, s3AbortMultipart } from "../_b2.js";
+import { s3Put, s3Get, s3Delete, s3CreateMultipart, s3UploadPart, s3CompleteMultipart, s3AbortMultipart, s3HeadInfo } from "../_b2.js";
 import { readTiffMeta, TiffError } from "./_tiff.js";
 
 const KEY_RE = /^[a-f0-9]{16,64}$/i;
@@ -233,6 +233,18 @@ async function handle(request, env, body) {
       uploader: body.uploader,
       exif: body.exif,
     });
+  }
+
+  if (action === "debug-key") {
+    const cfg = await b2Of(env);
+    if (!cfg) return fail("B2 未配置", 503);
+    const key = String(body.key || "");
+    if (!/^share\//.test(key)) return fail("key 不对");
+    const head = await s3HeadInfo(cfg, key);
+    const get = await s3Get(cfg, key, "bytes=0-0");
+    let len = -1;
+    if (get.ok) len = (await get.arrayBuffer()).byteLength;
+    return json({ ok: true, head, getStatus: get.status, len });
   }
 
   if (action === "me" || action === "stats") {
