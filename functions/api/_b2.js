@@ -128,11 +128,7 @@ function canonicalQuery(params) {
     .filter((k) => params[k] !== undefined && params[k] !== null)
     .sort();
   return keys
-    .map((k) => {
-      // 空值参数按 S3 习惯写成 ?uploads，而不是 ?uploads=
-      const v = String(params[k]);
-      return encodeURIComponent(k) + (v === "" ? "" : "=" + encodeURIComponent(v));
-    })
+    .map((k) => encodeURIComponent(k) + "=" + encodeURIComponent(String(params[k])))
     .join("&");
 }
 
@@ -266,7 +262,7 @@ export async function s3PutStream(cfg, key, body, contentLength, contentType) {
    所以不需要给桶配 CORS，也不受单次 5GB PUT 的限制。 */
 
 export async function s3CreateMultipart(cfg, key) {
-  const res = await s3Request(cfg, { method: "POST", key, query: { uploads: "" } });
+  const res = await s3Request(cfg, { method: "POST", key, query: { uploads: "" }, body: "" });
   if (!res.ok) throw new Error(await s3Error(res));
   const text = await res.text();
   const m = text.match(/<UploadId>([^<]+)<\/UploadId>/);
