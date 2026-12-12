@@ -270,16 +270,14 @@ export async function s3CreateMultipart(cfg, key) {
   return m[1];
 }
 
-export async function s3UploadPart(cfg, key, uploadId, partNumber, body) {
+export async function s3UploadPart(cfg, key, uploadId, partNumber, bytes) {
   const res = await s3Request(cfg, {
     method: "PUT",
     key,
     query: { partNumber: String(partNumber), uploadId: uploadId },
-    bodyStream: body,
+    body: bytes,
     contentType: "application/octet-stream",
-    unsignedPayload: true,
   });
-
   if (!res.ok) throw new Error(await s3Error(res));
   const etag = res.headers.get("etag") || "";
   if (!etag) throw new Error("B2 没有返回分片 ETag");

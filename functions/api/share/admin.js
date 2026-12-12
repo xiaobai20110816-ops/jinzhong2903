@@ -37,7 +37,7 @@ import {
   MAX_ORIG,
   DEFAULT_QUOTA,
 } from "./_lib.js";
-import { s3Put, s3PutStream, s3Get, s3Delete, s3CreateMultipart, s3UploadPart, s3CompleteMultipart, s3AbortMultipart } from "../_b2.js";
+import { s3Put, s3Get, s3Delete, s3CreateMultipart, s3UploadPart, s3CompleteMultipart, s3AbortMultipart } from "../_b2.js";
 import { readTiffMeta, TiffError } from "./_tiff.js";
 
 const KEY_RE = /^[a-f0-9]{16,64}$/i;
@@ -686,18 +686,9 @@ export async function onRequestPut({ request, env }) {
       if (!partCfg) return fail("B2 未配置", 503);
 
       try {
-        let partBody;
-        if (typeof FixedLengthStream !== "undefined" && request.body) {
-          // 直接把浏览器请求体流给 B2，不经过 Worker 内存缓冲
-          const fl = new FixedLengthStream(partLen);
-          request.body.pipeTo(fl.writable).catch(() => {});
-          partBody = fl.readable;
-        } else {
-          partBody = await request.arrayBuffer();
-          if (!partBody.byteLength) return fail("空分片");
-        }
-
-        const etag = await s3UploadPart(partCfg, key, uploadId, partNumber, partBody);
+        const buf = await request.arrayBuffer();
+        if (!buf.byteLength) return fail("空分片");
+        const etag = await s3UploadPart(partCfg, key, uploadId, partNumber, buf);
         return json({ ok: true, partNumber, etag });
       } catch (e) {
         return fail("分片上传失败：" + (e && e.message ? e.message : e), 502);
@@ -713,6 +704,9 @@ export async function onRequestPut({ request, env }) {
       return fail("单次上传大小不对（需小于 70MB）", 413);
     }
 
+    const buf = await request.arrayBuffer();
+    if (!buf.byteLength) return fail("空文件");
+
     const cfg = await b2Of(env);
     if (!cfg) return fail("B2 未配置", 503);
 
@@ -724,19 +718,8 @@ export async function onRequestPut({ request, env }) {
           ? "image/webp"
           : type || "application/octet-stream";
 
-    let body;
-    if (typeof FixedLengthStream !== "undefined" && request.body) {
-      // 浏览器请求体直接流给 B2，不经过 Worker 内存缓冲
-      const fl = new FixedLengthStream(len);
-      request.body.pipeTo(fl.writable).catch(() => {});
-      body = fl.readable;
-    } else {
-      body = await request.arrayBuffer();
-      if (!body.byteLength) return fail("空文件");
-    }
-
-    await s3PutStream(cfg, key, body, len, ct);
-    return json({ ok: true, key, size: len });
+    await s3Put(cfg, key, buf, ct);
+    return json({ ok: true, key, size: buf.byteLength });
   } catch (e) {
     return fail("中转上传失败：" + (e && e.message ? e.message : String(e)), 500);
   }
