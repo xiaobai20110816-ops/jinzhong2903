@@ -239,7 +239,7 @@
   el.refresh.addEventListener("click", () => loadAll(false));
 
   el.copyShare.addEventListener("click", async () => {
-    const url = location.origin + "/share.html";
+    const url = location.origin + "/share";
     try {
       await navigator.clipboard.writeText(url);
       toast("分享链接已复制：" + url);

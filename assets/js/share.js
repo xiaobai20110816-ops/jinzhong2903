@@ -308,7 +308,7 @@
   el.copy.addEventListener("click", async () => {
     const old = el.copy.textContent;
     try {
-      await navigator.clipboard.writeText(location.href);
+      await navigator.clipboard.writeText(location.origin + "/share");
       el.copy.textContent = "已复制";
     } catch (e) {
       el.copy.textContent = "复制失败";

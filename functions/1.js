@@ -695,7 +695,7 @@ pre{margin:10px 0 0;padding:12px;background:#0a0f19;border:1px solid #1c2433;bor
 .item a{color:#8fb0ff;text-decoration:none}
 .item button{padding:4px 8px;font-size:12px}
 </style></head><body>
-<header><b>103 后台</b><span class="tag">/1</span><a href="/share-admin.html" style="margin-left:auto;color:#8fb0ff;text-decoration:none;font-size:13px">照片分享</a><a href="/1?logout=1" style="margin-left:14px;color:#8fb0ff;text-decoration:none;font-size:13px">退出</a></header>
+<header><b>103 后台</b><span class="tag">/1</span><a href="/share-admin" style="margin-left:auto;color:#8fb0ff;text-decoration:none;font-size:13px">照片分享</a><a href="/1?logout=1" style="margin-left:14px;color:#8fb0ff;text-decoration:none;font-size:13px">退出</a></header>
 <main>
 <section>
 <h2>OptiDesk 安装包</h2>
