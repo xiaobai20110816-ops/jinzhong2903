@@ -516,7 +516,15 @@
         });
         item.mpu = started;
 
-        const parts = await uploadItemParts(item, f, started.key, started.uploadId, 0.1, 0.9);
+        const parts = await uploadItemParts(
+          item,
+          f,
+          started.key,
+          started.uploadId,
+          0.1,
+          0.9,
+          started.partSize
+        );
 
         if (!isRaw) {
           setStatus(item, "上传缩略图…");
@@ -631,21 +639,21 @@
     }
   }
 
-  /* 大图分片：8MB 一片，失败自动重试 3 次 */
-  async function uploadItemParts(item, file, key, uploadId, from, to) {
-    const partSize = 8 * 1024 * 1024;
-    const total = Math.ceil(file.size / partSize);
+  /* 大图分片：默认 5MB 一片，失败自动重试 3 次 */
+  async function uploadItemParts(item, file, key, uploadId, from, to, partSize) {
+    const chunk = partSize || 5 * 1024 * 1024;
+    const total = Math.ceil(file.size / chunk);
     const parts = [];
 
     for (let i = 0; i < total; i++) {
       const partNumber = i + 1;
-      const blob = file.slice(i * partSize, Math.min(file.size, (i + 1) * partSize));
+      const blob = file.slice(i * chunk, Math.min(file.size, (i + 1) * chunk));
       let lastErr = null;
 
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
           const r = await putPart(key, uploadId, partNumber, blob, (loaded) => {
-            const done = i * partSize + loaded;
+            const done = i * chunk + loaded;
             setProgress(item, from + (to - from) * Math.min(1, done / file.size));
           });
           parts.push({ partNumber, etag: r.etag });
@@ -820,7 +828,7 @@
         format: "tiff",
       });
 
-      const partSize = started.partSize || 8 * 1024 * 1024;
+      const partSize = started.partSize || 5 * 1024 * 1024;
       const total = Math.ceil(f.size / partSize);
       const parts = [];
       setTiffStatus("分片上传中… 0 / " + total + "（" + fmtBytes(f.size) + "）");

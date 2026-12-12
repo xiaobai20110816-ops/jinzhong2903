@@ -161,7 +161,7 @@ async function handle(request, env, body) {
         format,
         key: keys.orig,
         uploadId,
-        partSize: 8 * 1024 * 1024,
+        partSize: 5 * 1024 * 1024,
         keys: { thumb: keys.thumb, preview: keys.preview },
         urls: { thumb: urls.thumb, preview: urls.preview },
       });

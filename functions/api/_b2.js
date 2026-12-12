@@ -136,10 +136,12 @@ function canonicalQuery(params) {
     .join("&");
 }
 
-async function signV4({ method, host, path, query, region, keyId, appKey, bodyBytes }) {
+async function signV4({ method, host, path, query, region, keyId, appKey, bodyBytes, unsignedPayload }) {
   const amzDate = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const dateStamp = amzDate.slice(0, 8);
-  const payloadHash = await sha256hex(bodyBytes || new Uint8Array(0));
+  const payloadHash = unsignedPayload
+    ? "UNSIGNED-PAYLOAD"
+    : await sha256hex(bodyBytes || new Uint8Array(0));
 
   const canonicalHeaders =
     "host:" + host + "\n" +
@@ -214,6 +216,7 @@ async function s3Request(cfg, opts) {
     keyId: cfg.keyId,
     appKey: cfg.appKey,
     bodyBytes,
+    unsignedPayload: !!opts.unsignedPayload,
   });
 
   const headers = {
@@ -259,13 +262,20 @@ export async function s3CreateMultipart(cfg, key) {
 }
 
 export async function s3UploadPart(cfg, key, uploadId, partNumber, bytes) {
-  const res = await s3Request(cfg, {
-    method: "PUT",
-    key,
-    query: { partNumber: String(partNumber), uploadId: uploadId },
-    body: bytes,
-    contentType: "application/octet-stream",
-  });
+  const make = (unsignedPayload) =>
+    s3Request(cfg, {
+      method: "PUT",
+      key,
+      query: { partNumber: String(partNumber), uploadId: uploadId },
+      body: bytes,
+      contentType: "application/octet-stream",
+      unsignedPayload,
+    });
+
+  // 先不哈希请求体（省 CPU）；B2 不接受时再退回标准签名
+  let res = await make(true);
+  if (!res.ok) res = await make(false);
+
   if (!res.ok) throw new Error(await s3Error(res));
   const etag = res.headers.get("etag") || "";
   if (!etag) throw new Error("B2 没有返回分片 ETag");
