@@ -737,6 +737,8 @@
     return out;
   }
 
+  const MAX_GEN_BYTES = 2 * 1024 * 1024;
+
   function drawJpeg(bmp, maxEdge, quality) {
     const scale = Math.min(1, maxEdge / Math.max(bmp.width, bmp.height));
     const w = Math.max(1, Math.round(bmp.width * scale));
@@ -750,13 +752,21 @@
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(bmp, 0, 0, w, h);
-    return new Promise((resolve, reject) => {
-      canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error("生成图片失败"))),
-        "image/jpeg",
-        quality
-      );
-    });
+
+    return (async () => {
+      let q = quality;
+      for (;;) {
+        const blob = await new Promise((resolve, reject) => {
+          canvas.toBlob(
+            (b) => (b ? resolve(b) : reject(new Error("生成图片失败"))),
+            "image/jpeg",
+            q
+          );
+        });
+        if (blob.size <= MAX_GEN_BYTES || q <= 0.4) return blob;
+        q = Math.max(0.4, q - 0.15);
+      }
+    })();
   }
 
   /* ---------------------------------------------------------- 超高清 TIFF */
