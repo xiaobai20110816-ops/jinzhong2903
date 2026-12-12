@@ -2504,15 +2504,25 @@
 
           <div class="use-block">
             <h3>代码规模</h3>
-            <p class="use-sub">网站本身的体量，更新于 ${esc(CODE_STATS.updated)}。</p>
+            <p class="use-sub">网站本身的体量，按功能模块拆分（整文件归属），更新于 ${esc(CODE_STATS.updated)}。</p>
             <div class="use-cards">
               <div class="use-card"><b>${CODE_STATS.total}</b><span>代码总行数</span></div>
               <div class="use-card"><b>${CODE_STATS.files}</b><span>文件数</span></div>
+              <div class="use-card"><b>${CODE_STATS.modules.length}</b><span>功能模块</span></div>
             </div>
+            <div class="use-bars">
+              ${CODE_STATS.modules
+                .map((p) =>
+                  accBar(p.name, p.lines, Math.round((p.lines / Math.max(1, CODE_STATS.total)) * 100), "var(--gold)")
+                )
+                .join("")}
+            </div>
+            <p class="use-sub" style="margin-top:8px">照片分享模块：公开页 763 · 管理页 1,415 · 共用样式 964 · 后端 API 2,102 · 合计 5,244 行。</p>
+            <p class="use-sub" style="margin-top:14px">按文件类型</p>
             <div class="use-bars">
               ${CODE_STATS.parts
                 .map((p) =>
-                  accBar(p.name, p.lines, Math.round((p.lines / Math.max(1, CODE_STATS.total)) * 100), "var(--gold)")
+                  accBar(p.name, p.lines, Math.round((p.lines / Math.max(1, CODE_STATS.total)) * 100), "var(--gold-2)")
                 )
                 .join("")}
             </div>
@@ -2554,16 +2564,28 @@
 
       /* ============ 代码规模 ============ */
       /* 每次更新代码后,由开发者手动把这里改成最新统计(和开屏公告一起更新)。
-         统计口径:html / css / js / json 四类文件的行数,不含空仓库配置。 */
+         统计口径:html / css / js / json 四类文件的行数,不含第三方 vendor。
+         模块按「整个文件归属」拆分,共享基础设施归到站点基础。 */
       const CODE_STATS = {
-        total: 34607,
-        files: 94,
-        updated: "2026-12-05",
+        total: 41080,
+        files: 108,
+        updated: "2026-12-12",
+        modules: [
+          { name: "站点基础", lines: 12671 },
+          { name: "首页与班级社区", lines: 7315 },
+          { name: "学生风采与宿舍", lines: 1812 },
+          { name: "图库与视频", lines: 4874 },
+          { name: "公告与问卷", lines: 874 },
+          { name: "账号与个人中心", lines: 3501 },
+          { name: "管理后台与桌面端", lines: 4784 },
+          { name: "照片分享", lines: 5244 },
+          { name: "配置", lines: 5 },
+        ],
         parts: [
-          { name: "页面 HTML", lines: 9145 },
-          { name: "样式 CSS", lines: 6789 },
-          { name: "前端 JS", lines: 9325 },
-          { name: "后端 Functions", lines: 9343 },
+          { name: "页面 HTML", lines: 9932 },
+          { name: "样式 CSS", lines: 7579 },
+          { name: "前端 JS", lines: 10954 },
+          { name: "后端 Functions", lines: 12610 },
           { name: "配置 JSON", lines: 5 },
         ],
       };
