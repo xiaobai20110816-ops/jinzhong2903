@@ -172,6 +172,17 @@
 .closed-card p { margin: 0; color: var(--muted); font-size: 0.84rem; }
 
 /* 工具条 */
+.share-formats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 0 0 12px;
+}
+.share-formats .chip {
+  padding: 6px 12px;
+  font-size: 0.74rem;
+}
 .share-toolbar {
   display: flex;
   align-items: center;
@@ -279,6 +290,31 @@
 @media (hover: none) {
   .ph-dl { opacity: 1; transform: none; }
 }
+
+/* ARW 没有可预览的图，用占位卡 */
+.raw-art {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  aspect-ratio: var(--ar, 4 / 3);
+  background:
+    radial-gradient(circle at 50% 38%, rgba(240, 185, 11, 0.16), transparent 62%),
+    repeating-linear-gradient(135deg, #0b111c 0 12px, #0d1523 12px 24px);
+}
+.raw-tag {
+  padding: 4px 12px;
+  border: 1px solid var(--gold-line);
+  border-radius: 8px;
+  color: var(--gold);
+  font-family: var(--font-latin);
+  font-weight: 900;
+  font-size: 1.05rem;
+  letter-spacing: 0.16em;
+}
+.raw-size { color: var(--faint); font-size: 0.7rem; }
 .ph-card::after {
   content: "";
   position: absolute;
@@ -380,6 +416,26 @@
   transition: opacity 0.2s ease;
 }
 .lb-img.is-loading { opacity: 0.35; }
+.lb-raw {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  width: min(620px, 90vw);
+  height: min(380px, 52vh);
+  border: 1px dashed var(--gold-line);
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 40%, rgba(240, 185, 11, 0.1), transparent 65%);
+}
+.lb-raw .raw-tag { font-size: 1.6rem; padding: 8px 18px; }
+.lb-raw p {
+  margin: 0;
+  padding: 0 18px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-align: center;
+}
 .lb-bar {
   width: 100%;
   max-width: 760px;
@@ -602,6 +658,15 @@
   object-fit: cover;
   background: #0b111c;
 }
+.qthumb.rawthumb {
+  display: grid;
+  place-items: center;
+  color: var(--gold);
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  border: 1px solid var(--gold-line);
+}
 .qinfo { flex: 1; min-width: 0; }
 .qname {
   font-size: 0.77rem;
@@ -653,6 +718,22 @@
 }
 .aphoto .thumb-wrap { position: relative; }
 .aphoto img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: #0b111c; }
+.aphoto .raw-art { aspect-ratio: 1; }
+.aphoto .fmt {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #ffd479;
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+}
+.aphoto .fmt.raw {
+  color: var(--gold);
+  border: 1px solid var(--gold-line);
+}
 .aphoto.hidden-photo img { opacity: 0.4; }
 .aphoto .pick {
   position: absolute;

@@ -159,12 +159,22 @@
     try {
       const type = String((file && file.type) || "").toLowerCase();
       const name = String((file && file.name) || "").toLowerCase();
-      if (type && type !== "image/jpeg" && type !== "image/jpg") return null;
-      if (!type && name && !/\.jpe?g$/.test(name)) return null;
+      const raw = /\.arw$/.test(name) || /arw/.test(type);
+      if (!raw) {
+        if (type && type !== "image/jpeg" && type !== "image/jpg") return null;
+        if (!type && name && !/\.jpe?g$/.test(name)) return null;
+      }
 
       // EXIF 基本都在文件头部，读前 256KB 足够
       const buf = await file.slice(0, 256 * 1024).arrayBuffer();
       const dv = new DataView(buf);
+
+      // ARW 本身就是 TIFF 容器，直接从偏移 0 读 IFD
+      if (dv.byteLength >= 8) {
+        const bom = dv.getUint16(0);
+        if (bom === 0x4949 || bom === 0x4d4d) return parseTiff(dv, 0);
+      }
+
       if (dv.byteLength < 4 || dv.getUint16(0) !== 0xffd8) return null;
 
       let off = 2;

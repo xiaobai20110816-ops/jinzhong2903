@@ -58,6 +58,7 @@
     copyShare: $("#copy-share"),
 
     album: $("#up-album"),
+    uploader: $("#up-uploader"),
     drop: $("#drop"),
     file: $("#file"),
     start: $("#start"),
@@ -336,16 +337,18 @@
   function addFiles(files) {
     if (!files || !files.length) return;
     for (const f of files) {
+      const isRaw = /\.arw$/i.test(f.name) || /arw/i.test(f.type);
       const item = {
         key: ++state.seq,
         file: f,
+        isRaw,
         status: "pending",
         progress: 0,
         msg: "等待上传",
-        thumb: URL.createObjectURL(f),
+        thumb: isRaw ? null : URL.createObjectURL(f),
         row: null,
       };
-      if (!OK_TYPES.includes(f.type)) {
+      if (!isRaw && !OK_TYPES.includes(f.type)) {
         item.status = "error";
         item.msg = "不支持的格式";
       } else if (f.size > MAX_SIZE) {
@@ -367,10 +370,18 @@
     const row = document.createElement("div");
     row.className = "qitem";
 
-    const img = document.createElement("img");
-    img.className = "qthumb";
-    img.src = item.thumb;
-    img.alt = "";
+    let thumbEl;
+    if (item.isRaw) {
+      thumbEl = document.createElement("span");
+      thumbEl.className = "qthumb rawthumb";
+      thumbEl.textContent = "ARW";
+    } else {
+      const img = document.createElement("img");
+      img.className = "qthumb";
+      img.src = item.thumb;
+      img.alt = "";
+      thumbEl = img;
+    }
 
     const info = document.createElement("div");
     info.className = "qinfo";
@@ -403,7 +414,7 @@
       startUploads().catch(() => {});
     });
 
-    row.append(img, info, status, retry);
+    row.append(thumbEl, info, status, retry);
     item.row = { row, fill, status, retry };
     return row;
   }
@@ -455,24 +466,31 @@
 
   async function processItem(item) {
     const f = item.file;
+    const isRaw = !!item.isRaw;
     try {
       setStatus(item, "计算校验…");
       setProgress(item, 0.02);
       const hash = await sha256(f);
 
-      setStatus(item, "生成缩略图…");
-      setProgress(item, 0.06);
-      const images = await makeImages(f);
+      let images = { width: 0, height: 0, thumb: null, preview: null };
+      if (!isRaw) {
+        setStatus(item, "生成缩略图…");
+        setProgress(item, 0.06);
+        images = await makeImages(f);
+      }
 
       setStatus(item, "读取相机信息…");
       const exif = await exifOf(f);
 
       setStatus(item, "申请上传…");
       setProgress(item, 0.1);
+      const type = f.type || (isRaw ? "image/x-sony-arw" : "");
+      const format = isRaw ? "arw" : "jpg";
       const signed = await api("sign", {
         name: f.name,
         size: f.size,
-        type: f.type,
+        type,
+        format,
         hash,
         width: images.width,
         height: images.height,
@@ -486,26 +504,41 @@
         return;
       }
 
-      setStatus(item, "上传原图…");
-      await uploadPart(item, signed.urls.orig, f, f.type, 0.1, 0.86, signed.keys.orig);
+      if (isRaw) {
+        setStatus(item, "上传 ARW 原图…");
+        await uploadPart(
+          item,
+          signed.urls.orig,
+          f,
+          "application/octet-stream",
+          0.1,
+          0.98,
+          signed.keys.orig
+        );
+      } else {
+        setStatus(item, "上传原图…");
+        await uploadPart(item, signed.urls.orig, f, f.type, 0.1, 0.86, signed.keys.orig);
 
-      setStatus(item, "上传缩略图…");
-      await uploadPart(item, signed.urls.thumb, images.thumb, "image/jpeg", 0.86, 0.93, signed.keys.thumb);
+        setStatus(item, "上传缩略图…");
+        await uploadPart(item, signed.urls.thumb, images.thumb, "image/jpeg", 0.86, 0.93, signed.keys.thumb);
 
-      setStatus(item, "上传预览图…");
-      await uploadPart(item, signed.urls.preview, images.preview, "image/jpeg", 0.93, 0.98, signed.keys.preview);
+        setStatus(item, "上传预览图…");
+        await uploadPart(item, signed.urls.preview, images.preview, "image/jpeg", 0.93, 0.98, signed.keys.preview);
+      }
 
       setStatus(item, "写入记录…");
       setProgress(item, 0.99);
       await api("finish", {
         id: signed.id,
-        type: f.type,
+        type,
+        format,
         size: f.size,
         width: images.width,
         height: images.height,
         hash,
         name: f.name,
         album: (el.album.value || "").trim(),
+        uploader: (el.uploader.value || "").trim(),
         exif,
       });
 
@@ -629,10 +662,24 @@
     const wrap = document.createElement("div");
     wrap.className = "thumb-wrap";
 
-    const img = document.createElement("img");
-    img.loading = "lazy";
-    img.src = p.thumb;
-    img.alt = p.caption || p.name || "";
+    if (p.format === "arw") {
+      const art = document.createElement("div");
+      art.className = "raw-art";
+      const tag = document.createElement("span");
+      tag.className = "raw-tag";
+      tag.textContent = "ARW";
+      const sz = document.createElement("span");
+      sz.className = "raw-size";
+      sz.textContent = fmtBytes(p.size);
+      art.append(tag, sz);
+      wrap.append(art);
+    } else {
+      const img = document.createElement("img");
+      img.loading = "lazy";
+      img.src = p.thumb;
+      img.alt = p.caption || p.name || "";
+      wrap.append(img);
+    }
 
     const pick = document.createElement("input");
     pick.type = "checkbox";
@@ -643,7 +690,13 @@
       else state.selected.delete(p.id);
     });
 
-    wrap.append(img, pick);
+    wrap.append(pick);
+
+    const fmt = document.createElement("span");
+    fmt.className = "fmt" + (p.format === "arw" ? " raw" : "");
+    fmt.textContent = p.format === "arw" ? "ARW" : "JPG";
+    wrap.append(fmt);
+
     if (p.hidden) {
       const flag = document.createElement("span");
       flag.className = "flag";
@@ -665,6 +718,12 @@
     album.placeholder = "相册";
     album.maxLength = 60;
     album.addEventListener("change", () => updatePhoto(p.id, { album: album.value }));
+
+    const uploader = document.createElement("input");
+    uploader.value = p.uploader || "";
+    uploader.placeholder = "上传者";
+    uploader.maxLength = 40;
+    uploader.addEventListener("change", () => updatePhoto(p.id, { uploader: uploader.value }));
 
     const row = document.createElement("div");
     row.className = "row";
@@ -693,7 +752,7 @@
     exifLine.className = "aphoto-exif";
     exifLine.textContent = exifSummary(p.exif) || "无相机信息";
 
-    body.append(cap, album, exifLine, row);
+    body.append(cap, album, uploader, exifLine, row);
     card.append(wrap, body);
     return card;
   }
@@ -705,6 +764,7 @@
       if (p && patch.hidden !== undefined) p.hidden = !!patch.hidden;
       if (p && patch.caption !== undefined) p.caption = patch.caption;
       if (p && patch.album !== undefined) p.album = patch.album;
+      if (p && patch.uploader !== undefined) p.uploader = patch.uploader;
       toast("已更新");
     } catch (e) {
       toast(e.message || "更新失败", "err");

@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap"></noscript>
   <link rel="stylesheet" href="assets/css/base.css">
-  <link rel="stylesheet" href="assets/css/share.css?v=20261212d">
+  <link rel="stylesheet" href="assets/css/share.css?v=20261212e">
 </head>
 <body class="admin-page">
   <header class="admin-top">
@@ -97,14 +97,17 @@
           <h2>批量上传</h2>
           <div class="right">
             <label class="field" style="gap:0">
+              <input id="up-uploader" type="text" maxlength="40" placeholder="上传者（可选）" style="height:32px;width:150px">
+            </label>
+            <label class="field" style="gap:0">
               <input id="up-album" type="text" maxlength="60" placeholder="相册名（可选）" style="height:32px;width:170px">
             </label>
           </div>
         </div>
         <div class="drop" id="drop">
           拖拽照片到这里，或 <label for="file">选择文件</label>
-          <small>支持 JPG / PNG / WebP（HEIC 请先转 JPG），单张 ≤ 40MB；会自动生成缩略图与预览图</small>
-          <input id="file" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+          <small>支持 JPG / PNG / WebP / ARW（HEIC 请先转 JPG），单张 ≤ 40MB；JPG 自动生成缩略图与预览图，ARW 只存原图</small>
+          <input id="file" type="file" accept="image/jpeg,image/png,image/webp,.arw" multiple hidden>
         </div>
         <div class="upload-actions">
           <button class="btn pri sm" id="start" type="button">开始上传</button>
@@ -138,7 +141,7 @@
 
   <div class="notice" id="toast" hidden style="position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:300;margin:0;max-width:90vw"></div>
 
-  <script src="assets/js/exif.js?v=20261212d"></script>
-  <script src="assets/js/share-admin.js?v=20261212d"></script>
+  <script src="assets/js/exif.js?v=20261212e"></script>
+  <script src="assets/js/share-admin.js?v=20261212e"></script>
 </body>
 </html>

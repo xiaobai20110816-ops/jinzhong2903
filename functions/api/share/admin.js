@@ -38,7 +38,7 @@ import { s3Put, s3Delete } from "../_b2.js";
 const KEY_RE = /^[a-f0-9]{16,64}$/i;
 const HASH_RE = /^[a-f0-9]{64}$/i;
 const UPLOAD_KEY_RE =
-  /^share\/[a-f0-9]{16,64}\/(orig\.(jpg|png|webp)|thumb\.jpg|preview\.jpg)$/i;
+  /^share\/[a-f0-9]{16,64}\/(orig\.(jpg|png|webp|arw)|thumb\.jpg|preview\.jpg)$/i;
 
 function quotaInfo(settings, stats, otherBytes) {
   const share = Number(stats.bytes || 0);
@@ -136,8 +136,9 @@ async function handle(request, env, body) {
     if (!cfg) return fail("B2 未配置，先在 /1 的 B2 设置里接上", 503);
 
     const type = String(body.type || "").toLowerCase();
-    const ext = extOfType(type);
-    if (!ext) return fail("只支持 JPG / PNG / WebP");
+    const format = String(body.format || "").toLowerCase() === "arw" ? "arw" : "jpg";
+    const ext = format === "arw" ? "arw" : extOfType(type);
+    if (!ext) return fail("只支持 JPG / PNG / WebP / ARW");
 
     const size = Number(body.size || 0);
     if (!(size > 0) || size > MAX_ORIG)
@@ -188,8 +189,9 @@ async function handle(request, env, body) {
     if (!KEY_RE.test(id)) return fail("照片 id 不对");
 
     const type = String(body.type || "").toLowerCase();
-    const ext = extOfType(type);
-    if (!ext) return fail("只支持 JPG / PNG / WebP");
+    const format = String(body.format || "").toLowerCase() === "arw" ? "arw" : "jpg";
+    const ext = format === "arw" ? "arw" : extOfType(type);
+    if (!ext) return fail("只支持 JPG / PNG / WebP / ARW");
 
     const size = Number(body.size || 0);
     if (!(size > 0) || size > MAX_ORIG) return fail("原图大小不对", 413);
@@ -197,6 +199,7 @@ async function handle(request, env, body) {
     const name = str(body.name || "未命名", 200).replace(/[\\\r\n\t]/g, " ").trim() || "未命名";
     const caption = str(body.caption || "", 500).trim();
     const album = str(body.album || "", 60).trim();
+    const uploader = str(body.uploader || "", 40).replace(/[\r\n\t]/g, " ").trim();
     const width = Math.max(0, Math.min(200000, parseInt(body.width, 10) || 0));
     const height = Math.max(0, Math.min(200000, parseInt(body.height, 10) || 0));
     let hash = String(body.hash || "").toLowerCase();
@@ -207,6 +210,9 @@ async function handle(request, env, body) {
     const exifJson = exif ? JSON.stringify(exif) : null;
 
     const keys = keysOf(id, ext);
+    // ARW 没有缩略图/预览图，只存原图
+    const thumbKey = format === "arw" ? "" : keys.thumb;
+    const previewKey = format === "arw" ? "" : keys.preview;
 
     if (hash) {
       const dup = await env.DB.prepare(
@@ -226,26 +232,29 @@ async function handle(request, env, body) {
     }
 
     const okOrig = await objectExists(cfg, keys.orig);
-    const okThumb = await objectExists(cfg, keys.thumb);
-    const okPrev = await objectExists(cfg, keys.preview);
-    if (!okOrig || !okThumb || !okPrev) {
-      return fail(
-        "图片还没传完整（原图" +
-          (okOrig ? "✓" : "✗") +
-          " 缩略图" +
-          (okThumb ? "✓" : "✗") +
-          " 预览图" +
-          (okPrev ? "✓" : "✗") +
-          "），请重试这一张",
-        409
-      );
+    if (!okOrig) {
+      return fail("原图还没传完整，请重试这一张", 409);
+    }
+    if (format !== "arw") {
+      const okThumb = await objectExists(cfg, keys.thumb);
+      const okPrev = await objectExists(cfg, keys.preview);
+      if (!okThumb || !okPrev) {
+        return fail(
+          "图片还没传完整（缩略图" +
+            (okThumb ? "✓" : "✗") +
+            " 预览图" +
+            (okPrev ? "✓" : "✗") +
+            "），请重试这一张",
+          409
+        );
+      }
     }
 
     try {
       await env.DB.prepare(
         "INSERT INTO share_photos " +
-          "(id, name, caption, album, orig_key, thumb_key, preview_key, size, width, height, hash, exif, hidden, created_at) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)"
+          "(id, name, caption, album, orig_key, thumb_key, preview_key, size, width, height, hash, exif, uploader, format, hidden, created_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)"
       )
         .bind(
           id,
@@ -253,13 +262,15 @@ async function handle(request, env, body) {
           caption,
           album,
           keys.orig,
-          keys.thumb,
-          keys.preview,
+          thumbKey,
+          previewKey,
           size,
           width,
           height,
           hash || null,
           exifJson,
+          uploader,
+          format,
           Date.now()
         )
         .run();
@@ -304,6 +315,10 @@ async function handle(request, env, body) {
     if (body.album !== undefined) {
       sets.push("album = ?");
       params.push(str(body.album, 60).trim());
+    }
+    if (body.uploader !== undefined) {
+      sets.push("uploader = ?");
+      params.push(str(body.uploader, 40).replace(/[\r\n\t]/g, " ").trim());
     }
     if (body.hidden !== undefined) {
       sets.push("hidden = ?");

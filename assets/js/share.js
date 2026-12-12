@@ -12,6 +12,7 @@
     albums: [],
     list: [],
     filter: "",
+    format: "",
     q: "",
     sort: "new",
     quality: "preview",
@@ -26,6 +27,7 @@
     closedSub: $("#closed-sub"),
     gallery: $("#gallery"),
     loading: $("#loading"),
+    formats: $("#formats"),
     albums: $("#albums"),
     search: $("#search"),
     sort: $("#sort"),
@@ -33,6 +35,7 @@
     empty: $("#empty"),
     lb: $("#lightbox"),
     lbImg: $("#lb-img"),
+    lbRaw: $("#lb-raw"),
     lbName: $("#lb-name"),
     lbMeta: $("#lb-meta"),
     lbExif: $("#lb-exif"),
@@ -105,6 +108,7 @@
       state.photos = j.photos || [];
       state.albums = j.albums || [];
       renderHeader(j);
+      renderFormats();
       renderAlbums();
       apply();
       el.loading.hidden = true;
@@ -166,6 +170,36 @@
     closeLb();
   }
 
+  /* JPG / ARW 分类 */
+  function renderFormats() {
+    const total = state.photos.length;
+    const arw = state.photos.filter((p) => p.format === "arw").length;
+    const jpg = total - arw;
+    const items = [
+      { key: "", label: "全部 " + total },
+      { key: "jpg", label: "JPG " + jpg },
+      { key: "arw", label: "ARW " + arw },
+    ];
+    const frag = document.createDocumentFragment();
+    for (const it of items) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip" + (state.format === it.key ? " active" : "");
+      b.textContent = it.label;
+      b.dataset.format = it.key;
+      b.addEventListener("click", () => {
+        state.format = it.key;
+        el.formats.querySelectorAll(".chip").forEach((c) => {
+          c.classList.toggle("active", c === b);
+        });
+        apply();
+        closeLb();
+      });
+      frag.append(b);
+    }
+    el.formats.replaceChildren(frag);
+  }
+
   /* ---------------------------------------------------------- 筛选 / 渲染 */
 
   function apply() {
@@ -173,6 +207,9 @@
     let list = state.photos.slice();
 
     if (state.filter) list = list.filter((p) => String(p.album || "") === state.filter);
+    if (state.format) {
+      list = list.filter((p) => (p.format === "arw" ? "arw" : "jpg") === state.format);
+    }
     if (q) {
       list = list.filter((p) => {
         const hay = [p.name, p.caption, p.album].map((x) => String(x || "").toLowerCase()).join(" ");
@@ -201,14 +238,7 @@
         p.width > 0 && p.height > 0 ? p.width + " / " + p.height : "4 / 3"
       );
 
-      const img = document.createElement("img");
-      img.loading = "lazy";
-      img.decoding = "async";
-      img.src = p.thumb;
-      img.alt = p.caption || p.name || "照片";
-      img.addEventListener("error", () => {
-        img.style.opacity = "0.25";
-      });
+      const isRaw = p.format === "arw";
 
       const cap = document.createElement("span");
       cap.className = "ph-cap";
@@ -219,13 +249,36 @@
       dl.className = "ph-dl";
       dl.href = p.download;
       dl.download = p.name || "photo";
-      dl.title = "下载原图";
-      dl.setAttribute("aria-label", "下载原图 " + (p.caption || p.name || ""));
+      dl.title = isRaw ? "下载 ARW 原图" : "下载原图";
+      dl.setAttribute("aria-label", dl.title + " " + (p.caption || p.name || ""));
       dl.innerHTML =
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>';
       dl.addEventListener("click", (e) => e.stopPropagation());
 
-      card.append(img, cap, dl);
+      if (isRaw) {
+        // ARW 浏览器解不了，用占位卡；点开灯箱里也只能下载
+        const art = document.createElement("div");
+        art.className = "raw-art";
+        const tag = document.createElement("span");
+        tag.className = "raw-tag";
+        tag.textContent = "ARW";
+        const sz = document.createElement("span");
+        sz.className = "raw-size";
+        sz.textContent = fmtBytes(p.size);
+        art.append(tag, sz);
+        card.append(art, cap, dl);
+      } else {
+        const img = document.createElement("img");
+        img.loading = "lazy";
+        img.decoding = "async";
+        img.src = p.thumb;
+        img.alt = p.caption || p.name || "照片";
+        img.addEventListener("error", () => {
+          img.style.opacity = "0.25";
+        });
+        card.append(img, cap, dl);
+      }
+
       card.addEventListener("click", () => openAt(i));
       card.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -256,29 +309,42 @@
 
     el.lbImg.alt = p.caption || p.name || "照片";
     el.lbName.textContent = p.caption || p.name || "未命名";
+    const isRaw = p.format === "arw";
     const bits = [];
     if (p.album) bits.push(p.album);
+    bits.push(isRaw ? "ARW" : "JPG");
     bits.push(fmtBytes(p.size));
     if (p.width && p.height) bits.push(p.width + "×" + p.height);
+    if (p.uploader) bits.push("上传者 " + p.uploader);
     el.lbMeta.textContent = bits.join(" · ");
     const exifText = exifSummary(p.exif);
     el.lbExif.textContent = exifText;
     el.lbExif.hidden = !exifText;
     el.lbDl.href = p.download;
     el.lbDl.setAttribute("download", p.name || "photo");
-    el.lbDl.textContent = "下载原图 · " + fmtBytes(p.size);
-    applyQuality();
+    el.lbDl.textContent = (isRaw ? "下载 ARW 原图 · " : "下载原图 · ") + fmtBytes(p.size);
+
+    // ARW 没有可预览的图，灯箱里只放占位 + 下载
+    el.lbImg.hidden = isRaw;
+    el.lbRaw.hidden = !isRaw;
+    if (el.lbQ) el.lbQ.hidden = isRaw;
+    if (isRaw) {
+      el.lbImg.classList.remove("is-loading");
+      el.lbImg.removeAttribute("src");
+    } else {
+      applyQuality();
+    }
 
     const prev = state.list[i - 1];
     const next = state.list[i + 1];
-    if (prev) new Image().src = prev.preview;
-    if (next) new Image().src = next.preview;
+    if (prev && prev.format !== "arw") new Image().src = prev.preview;
+    if (next && next.format !== "arw") new Image().src = next.preview;
   }
 
   /* 预览图（1600px，快）/ 原图（几十 MB，看细节）二选一 */
   function applyQuality() {
     const p = state.list[state.idx];
-    if (!p) return;
+    if (!p || p.format === "arw") return;
     const orig = state.quality === "orig";
     el.lbImg.classList.toggle("is-loading", orig);
     el.lbImg.src = orig ? p.original : p.preview;

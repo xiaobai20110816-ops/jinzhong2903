@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap"></noscript>
   <link rel="stylesheet" href="assets/css/base.css">
-  <link rel="stylesheet" href="assets/css/share.css?v=20261212d">
+  <link rel="stylesheet" href="assets/css/share.css?v=20261212e">
 </head>
 <body class="share-page">
   <header class="share-top">
@@ -50,6 +50,7 @@
     </section>
 
     <section class="share-gallery" id="gallery" hidden>
+      <div class="share-formats" id="formats"></div>
       <div class="share-toolbar">
         <div class="share-chips" id="albums"></div>
         <div class="share-tools">
@@ -86,6 +87,10 @@
     </button>
     <div class="lb-stage">
       <img class="lb-img" id="lb-img" alt="">
+      <div class="lb-raw" id="lb-raw" hidden>
+        <span class="raw-tag">ARW</span>
+        <p>RAW 原图 · 无法在线预览，请下载后用修图软件打开</p>
+      </div>
       <div class="lb-bar">
         <div class="lb-text">
           <p class="lb-name" id="lb-name"></p>
@@ -103,6 +108,6 @@
     </div>
   </div>
 
-  <script src="assets/js/share.js?v=20261212d"></script>
+  <script src="assets/js/share.js?v=20261212e"></script>
 </body>
 </html>

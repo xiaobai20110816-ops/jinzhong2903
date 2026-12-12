@@ -181,6 +181,8 @@ export function ensureSchema(db) {
              height INTEGER NOT NULL DEFAULT 0,
              hash TEXT,
              exif TEXT,
+             uploader TEXT NOT NULL DEFAULT '',
+             format TEXT NOT NULL DEFAULT 'jpg',
              hidden INTEGER NOT NULL DEFAULT 0,
              created_at INTEGER NOT NULL
            )`
@@ -205,19 +207,28 @@ export function ensureSchema(db) {
            )`
         ),
       ]);
-      // 老表补列：EXIF 相机信息（今天早些时候建的表还没有这一列）
+      // 老表补列：EXIF 相机信息、上传者、JPG/ARW 分类
+      const ADD_COLS = [
+        "exif TEXT",
+        "uploader TEXT NOT NULL DEFAULT ''",
+        "format TEXT NOT NULL DEFAULT 'jpg'",
+      ];
       try {
-        const cols = await db.prepare("PRAGMA table_info(share_photos)").all();
-        const has = (cols.results || []).some((c) => c.name === "exif");
-        if (!has) {
-          await db.prepare("ALTER TABLE share_photos ADD COLUMN exif TEXT").run();
+        const info = await db.prepare("PRAGMA table_info(share_photos)").all();
+        const have = new Set((info.results || []).map((c) => c.name));
+        for (const ddl of ADD_COLS) {
+          if (!have.has(ddl.split(" ")[0])) {
+            await db.prepare("ALTER TABLE share_photos ADD COLUMN " + ddl).run();
+          }
         }
       } catch (e) {
-        // PRAGMA 不可用或并发下别的实例刚加过：再试一次，重复列的错误忽略
-        try {
-          await db.prepare("ALTER TABLE share_photos ADD COLUMN exif TEXT").run();
-        } catch (e2) {
-          /* 列已存在 */
+        // PRAGMA 不可用或并发下别的实例刚加过：逐条再试，重复列的错误忽略
+        for (const ddl of ADD_COLS) {
+          try {
+            await db.prepare("ALTER TABLE share_photos ADD COLUMN " + ddl).run();
+          } catch (e2) {
+            /* 列已存在 */
+          }
         }
       }
       const now = Date.now();
@@ -318,6 +329,8 @@ export function publicPhoto(row) {
     height: Number(row.height),
     created_at: Number(row.created_at),
     exif: parseExif(row.exif),
+    uploader: String(row.uploader || ""),
+    format: row.format === "arw" ? "arw" : "jpg",
     thumb: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=thumb",
     preview: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=preview",
     original: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=orig",

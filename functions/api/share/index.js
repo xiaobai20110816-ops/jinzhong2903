@@ -46,7 +46,7 @@ export async function onRequestGet({ env }) {
     }
 
     const { results } = await env.DB.prepare(
-      "SELECT id, name, caption, album, size, width, height, exif, created_at " +
+      "SELECT id, name, caption, album, size, width, height, exif, uploader, format, created_at " +
         "FROM share_photos WHERE hidden = 0 ORDER BY created_at DESC"
     ).all();
 
