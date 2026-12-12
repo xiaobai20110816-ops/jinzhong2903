@@ -28,7 +28,7 @@
   <link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap"></noscript>
   <link rel="stylesheet" href="assets/css/base.css">
-  <link rel="stylesheet" href="assets/css/layout.css?v=20261205b">
+  <link rel="stylesheet" href="assets/css/layout.css?v=20261212">
   <link rel="stylesheet" href="assets/css/home.css?v=20261206b">
   <!-- 留言板板块复用 103 纪事 的样式 -->
   <link rel="stylesheet" href="assets/css/story.css">
@@ -203,6 +203,8 @@
           <span class="en">ANNOUNCEMENTS</span>
           <a class="more" href="announcements.html" data-veil>查看更多<i>→</i></a>
         </div>
+        <!-- 最近三条公告:由 paintNews() 填充 -->
+        <div class="news-list" data-io></div>
       </div>
     </section>
 
@@ -221,7 +223,7 @@
   <!-- 转场幕布:点击"查看全部"后浮起遮住画面,再跳转 -->
   <div class="page-veil" id="page-veil" aria-hidden="true"></div>
 
-  <script src="assets/js/nav.js?v=20261205b"></script>
+  <script src="assets/js/nav.js?v=20261212"></script>
   <script src="assets/js/mention.js"></script>
   <script>
     // OptiDesk 下载入口:只给实名同学(和服主/管理员)看。
@@ -764,6 +766,7 @@
         paintHero(site);
         paintRail(content && content.dorms);
         paintMoments(content && content.moments, site);
+        paintNews(content && content.announcements);
         initDormRail(); // 卡片定下来之后再启动滑轨
       }
 

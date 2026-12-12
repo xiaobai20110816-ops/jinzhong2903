@@ -824,6 +824,25 @@ body { padding-bottom: 48px; } /* 给固定信息栏留出空间,避免遮住正
   color: var(--muted);
   transition: color 0.6s ease;
 }
+/* 开屏正文:直接渲染公告 Markdown,长正文限高滚动,别撑破卡片 */
+.splash-body {
+  margin-top: 14px;
+  max-height: 44vh;
+  overflow: auto;
+  text-align: left;
+  font-size: 0.82rem;
+  line-height: 1.75;
+  color: var(--muted);
+  transition: color 0.6s ease;
+}
+.splash-body p { margin: 0 0 8px; }
+.splash-body p:last-child { margin-bottom: 0; }
+.splash-body ul,
+.splash-body ol { margin: 0 0 8px; padding-left: 20px; }
+.splash-body li { margin: 2px 0; }
+.splash-body img { max-width: 100%; height: auto; border-radius: 10px; }
+.splash-body a { color: var(--gold); }
+
 .splash-list {
   margin: 20px 0 4px;
   text-align: left;

@@ -2,7 +2,7 @@
    103班：素养领军班 · 全站公共脚本
    1) 动态注入导航栏 + 主题开关 + 底部信息栏
    2) 账号系统:window.C103Auth(登录 / 注册 / 退出 / 改资料)
-   3) 开屏公告:每次更新改 SPLASH_* 常量,版本号一变所有设备重新弹一次
+   3) 开屏公告:读站内公告数据,哪条公告改过就弹哪条(一次一条),不用手工维护版本号
    所有页面共用这一份,子页面不用各自写导航和登录逻辑。
    ============================================================ */
 
@@ -153,7 +153,7 @@ function launchSwarmRebuild() {
   }
 
   const s = document.createElement("script");
-  s.src = "assets/js/swarm.js?v=" + SPLASH_VERSION;
+  s.src = "assets/js/swarm.js?v=20261212";
   s.async = true;
   s.onload = () => { swarmLoading = false; };
   s.onerror = () => {
@@ -1584,34 +1584,53 @@ window.C103Editor = (function () {
 })();
 
 /* ============================================================
-   开屏公告:每次更新都在这里填一次
+   开屏公告:直接读「班级公告」,只弹最近改动的那一条
    ------------------------------------------------------------
-   约定(每次改代码都要做):
-   1) 把本次更新的要点写进 SPLASH_NOTES
-   2) 把 SPLASH_VERSION 改成一个新值(用日期就行) —— 版本号一变,
-      所有设备(包括之前看过的)都会重新弹一次,知道有新东西
-   3) 每台设备对同一个版本只弹一次,靠 localStorage 记住
+   - 每次进站给当前公告算一遍指纹,只有内容真的变了才弹;
+   - 一次只弹一条(取列表里第一条变动的,顺序是置顶 → 日期从新到旧);
+   - 全都没变就安静,不用再手动改版本号。
    ============================================================ */
+const SPLASH_SEEN_KEY = "class103-ann-seen-v1";
 
-const SPLASH_VERSION = "2026-11-29-6";
-const SPLASH_DATE = "2026.11.29";
-const SPLASH_TITLE = "103 班 · 本次更新";
-const SPLASH_LEAD = "「重建」升级为和主题色并列的选项：选中即用光标群重画页面，划到哪建到哪。";
-const SPLASH_NOTES = [
-  "「重建」和鎏金/蔷薇一样放进外观面板，选中即开，再选任意配色即关",
-  "建造过程中页面仍可正常滚动、点击、切皮肤，盖层完全不挡操作",
-  "上下两个方向滚动都会补建；已经建好、划出视口再划回来的部分也会重新建一遍",
-  "节奏整体放慢约三成；光标始终白色，关闭时光标从左右两侧飞出",
-];
-const SPLASH_KEY = "class103-splash-" + SPLASH_VERSION;
+/* 一条公告的指纹:日期 / 标题 / 正文 / 置顶,任一处改动都会变 */
+function annPrint(a) {
+  const raw = [a.date || "", a.title || "", a.body || "", a.pinned ? 1 : 0].join("\u0001");
+  let h = 5381;
+  for (let i = 0; i < raw.length; i += 1) h = ((h * 33) ^ raw.charCodeAt(i)) >>> 0;
+  return h.toString(36) + "." + raw.length.toString(36);
+}
 
-function showSplash() {
+function showSplash(list) {
+  const items = Array.isArray(list) ? list : [];
+  if (!items.length) return;
+
+  let seen = {};
   try {
-    if (localStorage.getItem(SPLASH_KEY)) return;
-    localStorage.setItem(SPLASH_KEY, "1");
+    const parsed = JSON.parse(localStorage.getItem(SPLASH_SEEN_KEY) || "null");
+    if (parsed && typeof parsed === "object") seen = parsed;
   } catch (e) {
-    /* 隐私模式下每次都弹,也没什么大不了 */
+    seen = {};
   }
+
+  // 只看「没见过的指纹」:新发的、改过的都会命中
+  const fresh = items.filter((a) => !seen[annPrint(a)]);
+  if (!fresh.length) return; // 没有新公告,不打扰
+
+  const one = fresh[0];
+
+  // 把当前所有公告的指纹记下来,下次只认真正变过的那条
+  const next = {};
+  items.forEach((a) => { next[annPrint(a)] = 1; });
+  try {
+    localStorage.setItem(SPLASH_SEEN_KEY, JSON.stringify(next));
+  } catch (e) {
+    /* 隐私模式下每次都会弹,也没什么大不了 */
+  }
+
+  const bodyHtml = window.C103Markdown
+    ? window.C103Markdown.render(one.body || "")
+    : `<p>${esc(one.body || "")}</p>`;
+  const dateText = (one.date || "") + (one.pinned ? " · 置顶" : "");
 
   const wrap = document.createElement("div");
   wrap.className = "splash";
@@ -1619,15 +1638,12 @@ function showSplash() {
   wrap.setAttribute("aria-modal", "true");
   wrap.innerHTML = `
     <div class="splash-card">
-      <p class="splash-no">${SPLASH_DATE}</p>
-      <h2 class="splash-title">${SPLASH_TITLE}</h2>
-      <p class="splash-lead">${SPLASH_LEAD}</p>
-      <ul class="splash-list">
-        ${SPLASH_NOTES.map((t) => `<li>${t}</li>`).join("")}
-      </ul>
+      <p class="splash-no">${esc(dateText)}</p>
+      <h2 class="splash-title">${esc(one.title || "班级公告")}</h2>
+      <div class="splash-body">${bodyHtml}</div>
       <div class="splash-foot">
-        <a class="splash-btn ghost" href="announcements.html">看公告</a>
-        <button class="splash-btn" type="button" id="splash-ok">开始逛逛</button>
+        <a class="splash-btn ghost" href="announcements.html">看全部公告</a>
+        <button class="splash-btn" type="button" id="splash-ok">知道了</button>
       </div>
     </div>`;
 
@@ -2082,8 +2098,12 @@ document.addEventListener("DOMContentLoaded", () => {
   // 登录状态一变就重新拉一遍(没登录会自动把铃铛藏起来)
   C103Auth.onChange(() => loadNotif());
 
-  // ---- 开屏公告 ----
-  showSplash();
+  // ---- 开屏公告:读站内公告,只有新改动过才弹,一次一条 ----
+  if (window.C103Content && C103Content.load) {
+    C103Content.load()
+      .then((data) => showSplash(data && data.announcements))
+      .catch(() => {});
+  }
   syncMatrixRain();
 
   // 重建模式是全局开关：只要开着，进任何页面都自动重建一遍
