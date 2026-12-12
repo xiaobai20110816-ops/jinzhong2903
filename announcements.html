@@ -238,6 +238,13 @@
         if (credit && site.thanksName) credit.textContent = site.thanksName;
       };
 
+      // 日期串 → 可比较的数字,后台写 2026.09.29 / 2026-9-29 / 2026年9月29日 都认
+      const dateRank = (v) => {
+        const m = String(v == null ? "" : v).match(/(\d{4})\D*(\d{1,2})?\D*(\d{1,2})?/);
+        if (!m) return 0;
+        return (Number(m[1]) || 0) * 10000 + (Number(m[2]) || 0) * 100 + (Number(m[3]) || 0);
+      };
+
       const render = (list) => {
         const items = Array.isArray(list) ? list : [];
         // 没有公告 / 读不到:显示空态,不再退回任何写死内容
@@ -247,8 +254,11 @@
           return;
         }
 
-        // 置顶的排前面,其余保持后台数组顺序
-        const sorted = items.slice().sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+        // 置顶的排前面,其余按日期从新到旧:时间早的在下面
+        const sorted = items.slice().sort((a, b) => {
+          if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+          return dateRank(b.date) - dateRank(a.date);
+        });
 
         timeline.innerHTML = sorted
           .map((a) => {

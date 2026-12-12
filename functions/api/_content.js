@@ -222,6 +222,14 @@ function normSite(v) {
   };
 }
 
+/* 日期串 → 可比较的数字。后台写 "2026.09.29" / "2026-9-29" / "2026年9月29日" 都能认;
+   认不出来的当 0,排在最后 */
+function dateRank(v) {
+  const m = String(v == null ? "" : v).match(/(\d{4})\D*(\d{1,2})?\D*(\d{1,2})?/);
+  if (!m) return 0;
+  return (Number(m[1]) || 0) * 10000 + (Number(m[2]) || 0) * 100 + (Number(m[3]) || 0);
+}
+
 function normAnnouncements(v) {
   return arr(v, 200)
     .map((a) => ({
@@ -230,7 +238,12 @@ function normAnnouncements(v) {
       body: str(a && a.body, 6000),
       pinned: !!(a && a.pinned),
     }))
-    .filter((a) => a.date || a.title || a.body);
+    .filter((a) => a.date || a.title || a.body)
+    // 置顶的在前,其余按日期从新到旧 —— 时间早的自然落在下面
+    .sort((a, b) => {
+      if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+      return dateRank(b.date) - dateRank(a.date);
+    });
 }
 
 function normStudents(v) {
