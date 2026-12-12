@@ -7,7 +7,7 @@
    其他人看到账号名。
    ============================================================ */
 
-import { json, notReady, ensureSchema, currentUser, namedUser } from "./_utils.js";
+import { json, notReady, ensureSchema, currentUser, namedUser, primaryRole } from "./_utils.js";
 
 /* 一行聚合结果 → 榜上要的样子(真名按 viewer 权限决定带不带) */
 function person(r, viewer) {
@@ -44,7 +44,8 @@ export async function onRequestGet({ request, env }) {
     all(
       `SELECT u.id, u.username, u.avatar_key, u.role, u.real_name, u.verified, u.display_name, u.cert_title, u.cert_level, COUNT(*) AS n
          FROM posts p JOIN users u ON u.id = p.user_id
-        WHERE p.parent_id IS NULL AND p.wall_id IS NULL AND p.gallery_id IS NULL AND IFNULL(u.banned, 0) = 0 AND u.role <> 'ai'
+        WHERE p.parent_id IS NULL AND p.wall_id IS NULL AND p.gallery_id IS NULL AND IFNULL(u.banned, 0) = 0
+          AND instr(',' || IFNULL(u.role, '') || ',', ',ai,') = 0
         GROUP BY u.id
         ORDER BY n DESC, u.id ASC
         LIMIT 10`
@@ -105,7 +106,7 @@ export async function onRequestGet({ request, env }) {
               id: r.a_id,
               username: r.a_username,
               avatar_key: r.a_avatar,
-              role: r.a_role,
+              role: primaryRole(r.a_role),
               real_name: r.a_real_name,
               verified: r.a_verified,
               display_name: r.a_display_name,

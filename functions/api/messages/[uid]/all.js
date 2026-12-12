@@ -6,7 +6,7 @@
    仅服主可用。这里绝不改 read —— 服主看记录不能把人家真实的未读状态抹掉。
    ============================================================ */
 
-import { json, fail, notReady, ensureSchema, currentUser, namedUser, ROLE_OWNER } from "../../_utils.js";
+import { json, fail, notReady, ensureSchema, currentUser, namedUser, isOwner } from "../../_utils.js";
 
 const PAGE = 50;
 
@@ -22,7 +22,7 @@ export async function onRequestGet({ request, env, params }) {
   await ensureSchema(env.DB);
 
   const me = await currentUser(request, env);
-  if (!me || me.role !== ROLE_OWNER) return fail("只有服主能查看私聊记录", 403);
+  if (!isOwner(me)) return fail("只有服主能查看私聊记录", 403);
 
   const uid = parseInt(params.uid, 10);
   if (!uid) return fail("成员编号不对");

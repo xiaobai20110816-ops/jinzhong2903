@@ -20,7 +20,11 @@ export async function onRequestGet({ request, env }) {
     `SELECT id, username, role, avatar_key, signature, real_name, verified, display_name, cert_title, cert_level
        FROM users
       WHERE IFNULL(verified, 0) = 1 AND IFNULL(banned, 0) = 0
-      ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, id ASC`
+      ORDER BY CASE
+                 WHEN instr(',' || IFNULL(role, '') || ',', ',owner,') > 0 THEN 0
+                 WHEN instr(',' || IFNULL(role, '') || ',', ',admin,') > 0 THEN 1
+                 ELSE 2
+               END, id ASC`
   ).all();
 
   const students = (results || []).map((u) => ({

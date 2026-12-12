@@ -27,7 +27,10 @@ import {
   certLevel,
   CERT_LEVELS,
   ROLE_OWNER,
-  ROLE_ADMIN,
+  ROLE_MEMBER,
+  isOwner as isOwnerRole,
+  rolesOf,
+  syncUserGroups,
 } from "../_utils.js";
 
 const MIN_PASSWORD = 6;
@@ -174,7 +177,7 @@ export async function onRequestPut({ request, env, params }) {
 
   const me = await currentUser(request, env);
   if (!isStaff(me)) return fail("只有服主和管理员能改账号", 403);
-  const isOwner = me.role === ROLE_OWNER;
+  const isOwner = isOwnerRole(me);
 
   const id = parseInt(params.id, 10);
   if (!id) return fail("成员编号不对");
@@ -219,11 +222,25 @@ export async function onRequestPut({ request, env, params }) {
   let newName = "";
 
   if (payload.role !== undefined) {
-    const role = String(payload.role || "");
-    if (role !== ROLE_ADMIN && role !== "member") return fail("只能设为管理员或普通成员");
+    // 用户组:可以是 "admin" 也可以是 "admin,class1" 这种多组
+    const wanted = rolesOf(payload.role);
+    if (!wanted.length) return fail("至少给 TA 留一个用户组");
+    if (wanted.indexOf(ROLE_OWNER) !== -1) return fail("服主身份不能在这里转交");
+    const names = wanted.filter((n) => n !== ROLE_MEMBER);
+    if (names.length) {
+      const holes = names.map(() => "?").join(",");
+      const { results } = await env.DB.prepare(
+        `SELECT name FROM user_group WHERE name IN (${holes})`
+      )
+        .bind(...names)
+        .all();
+      const known = new Set((results || []).map((r) => r.name));
+      const bad = names.filter((n) => !known.has(n));
+      if (bad.length) return fail("没有这个用户组：" + bad.join("、"));
+    }
     sets.push("role = ?");
-    binds.push(role);
-    changed.push("角色");
+    binds.push(wanted.join(","));
+    changed.push("用户组");
   }
 
   if (payload.username !== undefined) {
@@ -307,6 +324,9 @@ export async function onRequestPut({ request, env, params }) {
     .bind(...binds)
     .run();
 
+  // 用户组变了,user_group 里的成员名单跟着刷一遍
+  if (payload.role !== undefined) await syncUserGroups(env.DB).catch(() => {});
+
   // 帖子里存的是发帖那一刻的署名,改名后旧帖一起换掉,不然留言板还挂着老名字
   if (newName && newName !== row.username) {
     await env.DB.prepare("UPDATE posts SET name = ? WHERE user_id = ?").bind(newName, id).run();
@@ -326,7 +346,7 @@ export async function onRequestDelete({ request, env, params }) {
   await ensureSchema(env.DB);
 
   const me = await currentUser(request, env);
-  if (!me || me.role !== ROLE_OWNER) return fail("只有服主能删除账号", 403);
+  if (!me || !isOwnerRole(me)) return fail("只有服主能删除账号", 403);
 
   const id = parseInt(params.id, 10);
   if (!id) return fail("成员编号不对");
@@ -344,6 +364,7 @@ export async function onRequestDelete({ request, env, params }) {
   await env.DB.prepare("DELETE FROM video_likes WHERE user_id = ?").bind(id).run();
   await env.DB.prepare("DELETE FROM video_favs WHERE user_id = ?").bind(id).run();
   await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(id).run();
+  await syncUserGroups(env.DB).catch(() => {});
 
   return json({ ok: true, id, name: row.username });
 }

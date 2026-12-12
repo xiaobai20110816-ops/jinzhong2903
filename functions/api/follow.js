@@ -14,6 +14,7 @@ import {
   ensureSchema,
   currentUser,
   displayNameOf,
+  isAiRole,
   notify,
 } from "./_utils.js";
 
@@ -111,7 +112,7 @@ export async function onRequestPost({ request, env }) {
   const target = await env.DB.prepare("SELECT id, banned, role FROM users WHERE id = ?")
     .bind(targetId)
     .first();
-  if (!target || target.banned || target.role === "ai") return fail("找不到这个人", 404);
+  if (!target || target.banned || isAiRole(target.role)) return fail("找不到这个人", 404);
 
   const now = Date.now();
   // follow 不传就是「切换」,传了就按传的来(多端同时点也不会翻来覆去)

@@ -19,6 +19,7 @@ import {
   ensureSchema,
   currentUser,
   classGate,
+  isOwner,
   canViewClass,
   toPost,
   loadThread,
@@ -314,7 +315,7 @@ async function notifyMentions(db, body, authorId, opts) {
 
   const { results } = await db
     .prepare(
-      "SELECT id, username, display_name, real_name, verified FROM users WHERE IFNULL(banned, 0) = 0 AND role <> 'ai'"
+      "SELECT id, username, display_name, real_name, verified FROM users WHERE IFNULL(banned, 0) = 0 AND instr(',' || IFNULL(role, '') || ',', ',ai,') = 0"
     )
     .all()
     .catch(() => ({ results: [] }));
@@ -510,7 +511,7 @@ export async function onRequestPost({ request, env, waitUntil }) {
 
   // IP 属地:只算到省份;服主发的主帖自动置顶
   const region = regionOf(request);
-  const pinned = me.role === "owner" && !parentId ? 1 : 0;
+  const pinned = isOwner(me) && !parentId ? 1 : 0;
   const vis = parentId ? "public" : visibility; // 回复先一律公开;要「仅本班」由管理后台事后标记
 
   const res = await env.DB.prepare(

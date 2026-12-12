@@ -6,7 +6,7 @@
    前端已经先把图传到 /api/upload 拿到 key,这里只负责校验并落库。
    ============================================================ */
 
-import { json, fail, notReady, ensureSchema, currentUser, classGate, IMAGE_KEY_RE, ROLE_OWNER } from "../../_utils.js";
+import { json, fail, notReady, ensureSchema, currentUser, classGate, IMAGE_KEY_RE, isOwner } from "../../_utils.js";
 
 const MAX_PHOTOS = 9;
 
@@ -22,7 +22,7 @@ export async function onRequestPut({ request, env, params }) {
   if (!id) return fail("成员编号不对");
 
   // 只能改自己的相册;服主可以替别人整理
-  if (me.id !== id && me.role !== ROLE_OWNER) return fail("只能改自己的照片", 403);
+  if (me.id !== id && !isOwner(me)) return fail("只能改自己的照片", 403);
 
   let payload;
   try {

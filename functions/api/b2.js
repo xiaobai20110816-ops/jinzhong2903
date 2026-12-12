@@ -14,6 +14,7 @@ import {
   notReady,
   ensureSchema,
   currentUser,
+  isOwner,
   putSetting,
 } from "./_utils.js";
 import {
@@ -24,7 +25,7 @@ import {
 } from "./_b2.js";
 
 function ownerOnly(me) {
-  return !!me && me.role === "owner";
+  return isOwner(me);
 }
 
 /* 把密钥遮起来:只留尾 4 位,让人知道「存过了」,又不至于每次刷新都把明文摊在屏幕上 */

@@ -36,7 +36,7 @@ export async function onRequestGet({ request, env }) {
             CASE WHEN f.follower_id IS NULL THEN 0 ELSE 1 END AS followed
        FROM users u
        LEFT JOIN follows f ON f.followee_id = u.id AND f.follower_id = ?
-      WHERE IFNULL(u.banned, 0) = 0 AND u.role <> 'ai' AND u.id <> ?
+      WHERE IFNULL(u.banned, 0) = 0 AND instr(',' || IFNULL(u.role, '') || ',', ',ai,') = 0 AND u.id <> ?
         AND (
           ? = ''
           OR u.username LIKE ?

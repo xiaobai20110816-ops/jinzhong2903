@@ -112,7 +112,7 @@ let schemaReady = null;
    每个新 isolate 里先查这一次轻量标记,对得上就直接返回,
    不用把十几条建表语句再重跑一遍 —— 冷启动时的数据库往返从十几次降到一次 */
 const SCHEMA_KEY = "schema_version";
-const SCHEMA_VERSION = "2026-10-25.1";
+const SCHEMA_VERSION = "2026-11-21.1";
 /* 版本号确认过之后,在边缘缓存里留个记号:
    这个 isolate 之后的所有请求,连那一次 D1 往返都省了 ——
    D1 是跨区域的单点,一次查询几百毫秒,能少一次是一次 */
@@ -164,6 +164,67 @@ async function repairBrokenWall(db) {
     .bind(REPAIR_KEY, String(Date.now()), Date.now())
     .run()
     .catch(() => {});
+}
+
+/* 内置用户组:服主 / 管理员 / AI 助手。老库第一次建 user_group 时注入这三档。
+   这里直接写字符串,不能引用下面的 ROLE_* 常量(模块求值时会撞上 TDZ) */
+const BUILTIN_GROUPS = ["owner", "admin", "ai"];
+
+async function seedUserGroups(db, now) {
+  for (const name of BUILTIN_GROUPS) {
+    await db
+      .prepare(
+        "INSERT OR IGNORE INTO user_group (name, parent, members, managers, builtin, created_at) VALUES (?, '', '[]', '[]', 1, ?)"
+      )
+      .bind(name, now)
+      .run()
+      .catch(() => {});
+  }
+  await syncUserGroups(db).catch(() => {});
+}
+
+/* 按 users.role 重新收集每个组的成员。
+   members 是冗余快照,改完人的用户组后调一次就行。
+   member 不是真正的组(只是个兜底身份),不建行 */
+export async function syncUserGroups(db) {
+  const rows = await db
+    .prepare("SELECT id, role FROM users")
+    .all()
+    .then((r) => r.results || [])
+    .catch(() => []);
+  const map = new Map();
+  for (const row of rows) {
+    rolesOf(row.role).forEach(function (name) {
+      if (name === ROLE_MEMBER) return;
+      if (!map.has(name)) map.set(name, []);
+      map.get(name).push(Number(row.id));
+    });
+  }
+  const now = Date.now();
+  for (const [name] of map) {
+    await db
+      .prepare(
+        "INSERT OR IGNORE INTO user_group (name, parent, members, managers, builtin, created_at) VALUES (?, '', '[]', '[]', 0, ?)"
+      )
+      .bind(name, now)
+      .run()
+      .catch(() => {});
+  }
+  // 再统一刷一遍 members:没人的组会被清空,但行还留着(方便以后往里加人)
+  const groups = await db
+    .prepare("SELECT name FROM user_group")
+    .all()
+    .then((r) => r.results || [])
+    .catch(() => []);
+  for (const group of groups) {
+    const ids = map.get(group.name) || [];
+    await db
+      .prepare("UPDATE user_group SET members = ? WHERE name = ?")
+      .bind(JSON.stringify(ids), group.name)
+      .run()
+      .catch(() => {});
+  }
+  return map;
 }
 
 export function ensureSchema(db) {
@@ -318,11 +379,27 @@ export function ensureSchema(db) {
         .prepare(
           `INSERT INTO users (username, salt, pass_hash, role, display_name, created_at)
            SELECT 'AI助手', 'ai-bot', 'ai-bot-no-login', 'ai', 'AI 助手', ?
-            WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = 'ai')`
+            WHERE NOT EXISTS (SELECT 1 FROM users WHERE instr(',' || IFNULL(role, '') || ',', ',ai,') > 0)`
         )
         .bind(Date.now())
         .run()
         .catch(() => {});
+
+      // ---- 用户组:role 的拓展,组可以嵌套,成员和可管理人都按用户 ID 记 ----
+      await db
+        .prepare(
+          `CREATE TABLE IF NOT EXISTS user_group (
+             name TEXT PRIMARY KEY,
+             parent TEXT,
+             members TEXT NOT NULL DEFAULT '[]',
+             managers TEXT NOT NULL DEFAULT '[]',
+             builtin INTEGER DEFAULT 0,
+             created_at INTEGER NOT NULL
+           )`
+        )
+        .run();
+      // 现有角色先转成组:服主 / 管理员 / AI 助手是内置组,成员按 users.role 回收
+      await seedUserGroups(db, Date.now());
 
       // ---- 帖子点赞:一人对一帖只能点一次,靠联合主键去重 ----
       await db
@@ -671,6 +748,50 @@ export const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 登录状态保留 90
 
 export const ROLE_OWNER = "owner";
 export const ROLE_ADMIN = "admin";
+export const ROLE_AI = "ai";
+export const ROLE_MEMBER = "member";
+
+/* ============================================================
+   用户组
+   users.role 现在可以是一串用户组名,用逗号分隔,比如 "admin,class1",
+   表示这个人同时属于 class1 和它的子组 admin。判断权限一律用「属于某个组」,
+   不再用字符串相等 —— 这样同一个组挪到哪个层级下都不会掉权限。
+   ============================================================ */
+/* "admin,class1" → ["admin", "class1"],去重、去空、统一小写 */
+export function rolesOf(value) {
+  const raw = Array.isArray(value) ? value.join(",") : String(value == null ? "" : value);
+  const out = [];
+  raw.split(",").forEach(function (part) {
+    const name = part.trim().toLowerCase();
+    if (name && out.indexOf(name) === -1) out.push(name);
+  });
+  return out;
+}
+
+/* 这个人属不属于某个组(接受用户对象,也接受裸的 role 字符串) */
+export function hasRole(userOrRole, name) {
+  const target = String(name || "").trim().toLowerCase();
+  if (!target) return false;
+  if (userOrRole && typeof userOrRole === "object" && Array.isArray(userOrRole.roles) && userOrRole.roles.length) {
+    return userOrRole.roles.indexOf(target) !== -1;
+  }
+  const value = typeof userOrRole === "string" ? userOrRole : userOrRole && userOrRole.role;
+  return rolesOf(value).indexOf(target) !== -1;
+}
+
+/* 展示用的主身份:服主 > 管理员 > 其他组 > 普通成员。
+   前端老代码读的是 user.role,这里保证它的含义不变 */
+export function primaryRole(value) {
+  const list = rolesOf(value);
+  if (list.indexOf(ROLE_OWNER) !== -1) return ROLE_OWNER;
+  if (list.indexOf(ROLE_ADMIN) !== -1) return ROLE_ADMIN;
+  return list.length ? list[0] : ROLE_MEMBER;
+}
+
+/* 判断角色列表里是否含 AI(AI 不算人,排序和 @ 都要排除) */
+export function isAiRole(value) {
+  return hasRole(value, ROLE_AI);
+}
 
 /* 会话 Cookie:httpOnly 让 JS 读不到(防 XSS 偷 token),
    SameSite=Lax 挡掉跨站请求伪造,Secure 只在 https 下发送 */
@@ -727,7 +848,7 @@ export function classReady(row) {
    放行返回 null,拦下来返回一个 403 响应,直接 return 出去就行 */
 export function classGate(me) {
   if (!me) return fail("登录后才能操作", 401);
-  if (me.role === "owner" || me.role === "admin") return null;
+  if (isStaff(me)) return null;
   if (!me.classed) {
     return fail("先把班级信息补上：你是几年级几班的？在个人中心填一下就能发了", 403);
   }
@@ -742,7 +863,9 @@ export function publicUser(row) {
   return {
     id: row.id,
     name: row.username,
-    role: row.role || "member",
+    // role 仍是「主身份」,老代码不用改;roles 是完整的用户组列表
+    role: primaryRole(row.role),
+    roles: rolesOf(row.role),
     avatar: row.avatar_key || "",
     signature: row.signature || "",
     banned: row.banned ? 1 : 0,
@@ -783,7 +906,8 @@ export function namedUser(row, viewer) {
   const out = {
     id: row.id,
     name: row.username,
-    role: row.role || "member",
+    role: primaryRole(row.role),
+    roles: rolesOf(row.role),
     avatar: row.avatar_key || "",
     verified: row.verified ? 1 : 0,
     // 昵称是公开信息,谁都能看,不跟真名一样做权限过滤
@@ -919,14 +1043,19 @@ export async function likedBy(db, userId, postIds) {
 }
 
 export function isStaff(user) {
-  return !!user && (user.role === ROLE_OWNER || user.role === ROLE_ADMIN);
+  return hasRole(user, ROLE_OWNER) || hasRole(user, ROLE_ADMIN);
+}
+
+/* 只有服主:转移所有权、删账号、改 B2 这类高危操作 */
+export function isOwner(user) {
+  return hasRole(user, ROLE_OWNER);
 }
 
 /* AI 助手那个账号的 id:回复要挂在它名下,才有一个稳定的作者身份。
    老库第一次跑 ensureSchema 时补的行;万一是只读库拿不到,退回 0 */
 export async function aiBotId(db) {
   const row = await db
-    .prepare("SELECT id FROM users WHERE role = 'ai' ORDER BY id LIMIT 1")
+    .prepare("SELECT id FROM users WHERE instr(',' || IFNULL(role, '') || ',', ',ai,') > 0 ORDER BY id LIMIT 1")
     .first()
     .catch(() => null);
   return row ? Number(row.id) || 0 : 0;

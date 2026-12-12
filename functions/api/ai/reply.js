@@ -7,7 +7,7 @@
    AI 没接上就回一句人话,前端据此把按钮置灰 / 提示。
    ============================================================ */
 
-import { json, fail, ensureSchema, currentUser, classGate } from "../_utils.js";
+import { json, fail, ensureSchema, currentUser, classGate, isOwner } from "../_utils.js";
 import { aiRun, aiText, aiReady } from "../_ai.js";
 
 /* 先上 qwen3.8-27b(中文最顺),不行再退 gemma-4。
@@ -64,7 +64,7 @@ export async function onRequestGet({ request, env }) {
   const test = new URL(request.url).searchParams.get("test");
   if (test) {
     const me = await currentUser(request, env).catch(() => null);
-    if (!me || me.role !== "owner") return fail("测试要服主登录后再点", 403);
+    if (!isOwner(me)) return fail("测试要服主登录后再点", 403);
     try {
       const res = await aiRun(
         env,

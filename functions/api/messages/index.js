@@ -7,7 +7,7 @@
    但它不会再作为新会话入口(POST 那边会拦住)。
    ============================================================ */
 
-import { json, fail, notReady, ensureSchema, currentUser, namedUser } from "../_utils.js";
+import { json, fail, notReady, ensureSchema, currentUser, namedUser, primaryRole } from "../_utils.js";
 
 export async function onRequestGet({ request, env }) {
   if (!env.DB) return notReady("数据库");
@@ -61,7 +61,7 @@ export async function onRequestGet({ request, env }) {
         id: row.uid,
         username: row.username,
         avatar_key: row.avatar_key,
-        role: row.role,
+        role: primaryRole(row.role),
         real_name: row.real_name,
         verified: row.verified,
         display_name: row.display_name,

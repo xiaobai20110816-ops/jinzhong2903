@@ -21,6 +21,8 @@ import {
   sectionGate,
   isStaff,
   randomHex,
+  primaryRole,
+  rolesOf,
 } from "../_utils.js";
 import { b2Config, s3Put, b2ObjectName } from "../_b2.js";
 
@@ -212,7 +214,7 @@ export async function onRequestGet({ request, env }) {
   return json({
     ok: true,
     items,
-    me: me ? { id: me.id, role: me.role, verified: me.verified } : null,
+    me: me ? { id: me.id, role: primaryRole(me.role), roles: rolesOf(me.role), verified: me.verified } : null,
     quota,
   });
 }

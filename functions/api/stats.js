@@ -15,8 +15,8 @@ import {
   ensureSchema,
   currentUser,
   isStaff,
+  isOwner,
   dayKey,
-  ROLE_OWNER,
   getSetting,
   putSetting,
   delSetting,
@@ -236,9 +236,11 @@ async function accountStats(db) {
                 SUM(CASE WHEN IFNULL(verified, 0) = 0 AND TRIM(IFNULL(real_name, '')) <> '' THEN 1 ELSE 0 END) AS pending,
                 SUM(CASE WHEN IFNULL(verified, 0) = 0 AND TRIM(IFNULL(real_name, '')) = '' THEN 1 ELSE 0 END) AS none,
                 SUM(CASE WHEN IFNULL(banned, 0) = 1 THEN 1 ELSE 0 END) AS banned,
-                SUM(CASE WHEN role = 'owner' THEN 1 ELSE 0 END) AS owner,
-                SUM(CASE WHEN role = 'admin' THEN 1 ELSE 0 END) AS admin,
-                SUM(CASE WHEN IFNULL(role, 'member') NOT IN ('owner', 'admin') THEN 1 ELSE 0 END) AS member
+                SUM(CASE WHEN instr(',' || IFNULL(role, '') || ',', ',owner,') > 0 THEN 1 ELSE 0 END) AS owner,
+                SUM(CASE WHEN instr(',' || IFNULL(role, '') || ',', ',owner,') = 0
+                          AND instr(',' || IFNULL(role, '') || ',', ',admin,') > 0 THEN 1 ELSE 0 END) AS admin,
+                SUM(CASE WHEN instr(',' || IFNULL(role, '') || ',', ',owner,') = 0
+                          AND instr(',' || IFNULL(role, '') || ',', ',admin,') = 0 THEN 1 ELSE 0 END) AS member
            FROM users`
       )
       .bind(todayStart, weekStart)
@@ -621,7 +623,7 @@ export async function onRequestPost({ request, env }) {
 
   const me = await currentUser(request, env);
   if (!me) return fail("登录后才能操作", 401);
-  if (me.role !== ROLE_OWNER) return fail("只有服主能配置这个", 403);
+  if (!isOwner(me)) return fail("只有服主能配置这个", 403);
 
   let payload;
   try {

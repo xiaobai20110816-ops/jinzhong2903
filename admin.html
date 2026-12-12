@@ -1294,6 +1294,18 @@
       }
       /* 角色下拉 */
       function roleSelect(u) {
+        const roles = Array.isArray(u.roles) && u.roles.length
+          ? u.roles
+          : String(u.role || "").split(",").map((x) => x.trim()).filter(Boolean);
+        // 多用户组的人先只读展示:这里一下改会把 TA 其它的组覆盖掉,
+        // 等「用户组」管理页做出来再在这里编辑
+        if (roles.length > 1) {
+          const tag = document.createElement("span");
+          tag.className = "badge-pill role-member";
+          tag.textContent = roles.join(" / ");
+          tag.title = "这个账号同时属于多个用户组";
+          return tag;
+        }
         const sel = document.createElement("select");
         [["member", "普通成员"], ["admin", "管理员"]].forEach(([v, t]) => {
           const o = document.createElement("option");

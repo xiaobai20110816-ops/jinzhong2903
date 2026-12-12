@@ -16,6 +16,8 @@ import {
   isStaff,
   classNo,
   classLabel,
+  primaryRole,
+  rolesOf,
 } from "./_utils.js";
 
 export async function onRequestGet({ request, env }) {
@@ -28,7 +30,11 @@ export async function onRequestGet({ request, env }) {
   const { results } = await env.DB.prepare(
     `SELECT id, username, role, avatar_key, signature, banned, real_name, verified, display_name, cert_title, cert_level, created_at, grade, class_no
        FROM users
-      ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, id ASC`
+      ORDER BY CASE
+                 WHEN instr(',' || IFNULL(role, '') || ',', ',owner,') > 0 THEN 0
+                 WHEN instr(',' || IFNULL(role, '') || ',', ',admin,') > 0 THEN 1
+                 ELSE 2
+               END, id ASC`
   ).all();
 
   // 发帖数一次聚合算完,不逐个成员查库
@@ -42,7 +48,8 @@ export async function onRequestGet({ request, env }) {
   const users = (results || []).map((u) => ({
     id: u.id,
     name: u.username,
-    role: u.role || "member",
+    role: primaryRole(u.role),
+    roles: rolesOf(u.role),
     avatar: u.avatar_key || "",
     signature: u.signature || "",
     banned: u.banned ? 1 : 0,
