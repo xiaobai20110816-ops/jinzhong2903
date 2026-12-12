@@ -24,7 +24,7 @@ export async function onRequestGet({ env }) {
   if (!env.DB) return fail("未绑定 D1（env.DB）", 503);
 
   try {
-    await ensureSchema(env.DB);
+    await ensureSchema(env.DB, env);
     const settings = await getSettings(env.DB);
 
     if (settings.expired) {

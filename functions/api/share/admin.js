@@ -94,7 +94,7 @@ function tiffReader(cfg, key) {
 
 async function handle(request, env, body) {
   if (!env.DB) return fail("未绑定 D1（env.DB）", 503);
-  await ensureSchema(env.DB);
+  await ensureSchema(env.DB, env);
 
   const action = String(body.action || "").trim();
 
@@ -659,7 +659,7 @@ export async function onRequestGet({ request, env }) {
 export async function onRequestPut({ request, env }) {
   try {
     if (!env.DB) return fail("未绑定 D1（env.DB）", 503);
-    await ensureSchema(env.DB);
+    await ensureSchema(env.DB, env);
 
     const a = await authed(request, env);
     if (!a.ok) return fail(a.error, a.status);

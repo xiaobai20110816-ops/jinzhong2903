@@ -29,7 +29,7 @@ function text(msg, status) {
 
 export async function onRequestGet({ request, env }) {
   if (!env.DB) return text("未绑定 D1（env.DB）", 503);
-  await ensureSchema(env.DB);
+  await ensureSchema(env.DB, env);
 
   const url = new URL(request.url);
   const id = String(url.searchParams.get("id") || "").trim();

@@ -164,10 +164,20 @@ export async function authed(request, env) {
 /* ---------------------------------------------------------- 数据表 */
 
 let schemaPromise = null;
+const SCHEMA_KEY = "share_schema_v1";
 
-export function ensureSchema(db) {
+export function ensureSchema(db, env) {
   if (!schemaPromise) {
     schemaPromise = (async () => {
+      // 建表/索引只跑一次：KV 里有标记就跳过，避免每个冷启动都写 D1 DDL
+      if (env && env.STORY_KV) {
+        try {
+          if ((await env.STORY_KV.get(SCHEMA_KEY)) === "1") return;
+        } catch (e) {
+          /* KV 不可用时继续建表 */
+        }
+      }
+
       await db.batch([
         db.prepare(
           `CREATE TABLE IF NOT EXISTS share_photos (
@@ -245,6 +255,10 @@ export function ensureSchema(db) {
         .prepare("UPDATE share_settings SET quota_bytes = ? WHERE id = 1 AND quota_bytes = ?")
         .bind(DEFAULT_QUOTA, 20 * 1024 * 1024 * 1024)
         .run();
+
+      if (env && env.STORY_KV) {
+        env.STORY_KV.put(SCHEMA_KEY, "1").catch(() => {});
+      }
     })().catch((e) => {
       schemaPromise = null;
       throw e;
