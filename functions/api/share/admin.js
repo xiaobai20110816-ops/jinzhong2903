@@ -44,6 +44,8 @@ const KEY_RE = /^[a-f0-9]{16,64}$/i;
 const HASH_RE = /^[a-f0-9]{64}$/i;
 const UPLOAD_KEY_RE =
   /^share\/[a-f0-9]{16,64}\/(orig\.(jpg|png|webp|arw|tif|tiff)|thumb\.jpg|preview\.jpg)$/i;
+const MPU_KEY_RE =
+  /^share\/[a-f0-9]{16,64}\/orig\.(jpg|jpeg|png|webp|arw|tif|tiff)$/i;
 
 function quotaInfo(settings, stats, otherBytes) {
   const share = Number(stats.bytes || 0);
@@ -114,14 +116,26 @@ async function handle(request, env, body) {
   const a = await authed(request, env);
   if (!a.ok) return fail(a.error, a.status);
 
-  /* ---------------- 超高清 TIFF 分片上传 ---------------- */
+  /* ---------------- 分片上传（TIFF / 大照片通用） ---------------- */
   if (action === "mpu-start") {
     const cfg = await b2Of(env);
     if (!cfg) return fail("B2 未配置", 503);
 
+    const type = String(body.type || "").toLowerCase();
+    const wanted = String(body.format || "").toLowerCase();
+    const format = wanted === "arw" ? "arw" : wanted === "tiff" ? "tiff" : "jpg";
+    const ext = format === "tiff" ? "tif" : format === "arw" ? "arw" : extOfType(type);
+    if (!ext) return fail("只支持 JPG / PNG / WebP / ARW / TIFF");
+
     const size = Number(body.size || 0);
-    if (!(size > 0) || size > MAX_TIFF) {
-      return fail("超高清 TIFF 需小于 20GB", 413);
+    const limit = format === "tiff" ? MAX_TIFF : MAX_ORIG;
+    if (!(size > 0) || size > limit) {
+      return fail(
+        format === "tiff"
+          ? "超高清 TIFF 需小于 20GB"
+          : "单张照片需小于 " + Math.round(MAX_ORIG / 1048576) + "MB",
+        413
+      );
     }
 
     const settings = await getSettings(env.DB);
@@ -137,10 +151,20 @@ async function handle(request, env, body) {
     }
 
     const id = randomHex(16);
-    const key = keysOf(id, "tif").orig;
+    const keys = keysOf(id, ext);
     try {
-      const uploadId = await s3CreateMultipart(cfg, key);
-      return json({ ok: true, id, key, uploadId, partSize: 8 * 1024 * 1024 });
+      const uploadId = await s3CreateMultipart(cfg, keys.orig);
+      const urls = await signUploads(cfg, keys, 3600);
+      return json({
+        ok: true,
+        id,
+        format,
+        key: keys.orig,
+        uploadId,
+        partSize: 8 * 1024 * 1024,
+        keys: { thumb: keys.thumb, preview: keys.preview },
+        urls: { thumb: urls.thumb, preview: urls.preview },
+      });
     } catch (e) {
       return fail("创建分片上传失败：" + (e && e.message ? e.message : e), 502);
     }
@@ -151,7 +175,7 @@ async function handle(request, env, body) {
     if (!cfg) return fail("B2 未配置", 503);
     const key = String(body.key || "");
     const uploadId = String(body.uploadId || "");
-    if (!/^share\/[a-f0-9]{16,64}\/orig\.tiff?$/i.test(key) || !uploadId) {
+    if (!MPU_KEY_RE.test(key) || !uploadId) {
       return fail("分片上传参数不对");
     }
     try {
@@ -168,8 +192,15 @@ async function handle(request, env, body) {
 
     const id = String(body.id || "").toLowerCase();
     if (!KEY_RE.test(id)) return fail("照片 id 不对");
+
+    const type = String(body.type || "").toLowerCase();
+    const wanted = String(body.format || "").toLowerCase();
+    const format = wanted === "arw" ? "arw" : wanted === "tiff" ? "tiff" : "jpg";
+    const ext = format === "tiff" ? "tif" : format === "arw" ? "arw" : extOfType(type);
+    if (!ext) return fail("只支持 JPG / PNG / WebP / ARW / TIFF");
+
     const key = String(body.key || "");
-    if (key !== keysOf(id, "tif").orig) return fail("上传 key 与照片 id 不匹配");
+    if (key !== keysOf(id, ext).orig) return fail("上传 key 与照片 id 不匹配");
     const uploadId = String(body.uploadId || "");
     if (!uploadId) return fail("缺少 uploadId");
 
@@ -187,20 +218,20 @@ async function handle(request, env, body) {
       return fail("合并分片失败：" + (e && e.message ? e.message : e), 502);
     }
 
-    // 合并完成后走正常 finish：校验 TIFF 结构、入库、写 KV
+    // 合并完成后走正常 finish：校验结构、入库、写 KV
     return await handle(request, env, {
       action: "finish",
       id,
-      format: "tiff",
-      type: "image/tiff",
+      format,
+      type,
       size: body.size,
+      width: body.width,
+      height: body.height,
+      hash: body.hash,
       name: body.name,
-      width: 0,
-      height: 0,
-      hash: "",
       album: body.album,
       uploader: body.uploader,
-      exif: null,
+      exif: body.exif,
     });
   }
 
@@ -626,7 +657,7 @@ export async function onRequestGet({ request, env }) {
 }
 
 /* B2 桶没配 CORS 时的中转上传：浏览器 → Function → B2。
-   只允许管理端，key 必须落在 share/ 下，单次最大 40MB。 */
+   只允许管理端，key 必须落在 share/ 下，单次最大 70MB。 */
 export async function onRequestPut({ request, env }) {
   try {
     if (!env.DB) return fail("未绑定 D1（env.DB）", 503);
@@ -642,7 +673,7 @@ export async function onRequestPut({ request, env }) {
       const key = String(url.searchParams.get("key") || "");
       const uploadId = String(url.searchParams.get("uploadId") || "");
       const partNumber = parseInt(url.searchParams.get("partNumber"), 10);
-      if (!/^share\/[a-f0-9]{16,64}\/orig\.tiff?$/i.test(key)) return fail("分片 key 不合法", 400);
+      if (!MPU_KEY_RE.test(key)) return fail("分片 key 不合法", 400);
       if (!uploadId || uploadId.length > 512) return fail("uploadId 不合法", 400);
       if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10000) {
         return fail("partNumber 不合法", 400);
@@ -669,11 +700,11 @@ export async function onRequestPut({ request, env }) {
     if (!UPLOAD_KEY_RE.test(key)) return fail("上传 key 不合法", 400);
 
     const len = Number(request.headers.get("content-length") || 0);
-    if (len > MAX_ORIG) return fail("单次上传不能超过 40MB", 413);
+    if (len > MAX_ORIG) return fail("单次上传不能超过 70MB", 413);
 
     const buf = await request.arrayBuffer();
     if (!buf.byteLength) return fail("空文件");
-    if (buf.byteLength > MAX_ORIG) return fail("单次上传不能超过 40MB", 413);
+    if (buf.byteLength > MAX_ORIG) return fail("单次上传不能超过 70MB", 413);
 
     const cfg = await b2Of(env);
     if (!cfg) return fail("B2 未配置", 503);

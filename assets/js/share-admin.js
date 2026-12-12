@@ -8,7 +8,7 @@
   "use strict";
 
   const $ = (s, r) => (r || document).querySelector(s);
-  const MAX_SIZE = 40 * 1024 * 1024;
+  const MAX_SIZE = 70 * 1024 * 1024;
   const GB = 1024 * 1024 * 1024;
   const OK_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
@@ -371,7 +371,7 @@
         item.msg = "不支持的格式";
       } else if (f.size > MAX_SIZE) {
         item.status = "error";
-        item.msg = "超过 40MB";
+        item.msg = "超过 70MB";
       } else if (!f.size) {
         item.status = "error";
         item.msg = "空文件";
@@ -500,10 +500,59 @@
       setStatus(item, "读取相机信息…");
       const exif = await exifOf(f);
 
-      setStatus(item, "申请上传…");
-      setProgress(item, 0.1);
       const type = f.type || (isRaw ? "image/x-sony-arw" : "");
       const format = isRaw ? "arw" : "jpg";
+
+      // 大图（>40MB）走同源分片：不依赖 B2 CORS，也不用 70MB 一次性塞进中转
+      if (f.size > 40 * 1024 * 1024) {
+        setStatus(item, "申请分片上传…");
+        setProgress(item, 0.08);
+        const started = await api("mpu-start", {
+          name: f.name,
+          size: f.size,
+          type,
+          format,
+          hash,
+        });
+        item.mpu = started;
+
+        const parts = await uploadItemParts(item, f, started.key, started.uploadId, 0.1, 0.9);
+
+        if (!isRaw) {
+          setStatus(item, "上传缩略图…");
+          await uploadPart(item, started.urls.thumb, images.thumb, "image/jpeg", 0.9, 0.94, started.keys.thumb);
+
+          setStatus(item, "上传预览图…");
+          await uploadPart(item, started.urls.preview, images.preview, "image/jpeg", 0.94, 0.98, started.keys.preview);
+        }
+
+        setStatus(item, "合并分片…");
+        setProgress(item, 0.99);
+        const done = await api("mpu-finish", {
+          id: started.id,
+          key: started.key,
+          uploadId: started.uploadId,
+          parts,
+          type,
+          format,
+          size: f.size,
+          width: images.width,
+          height: images.height,
+          hash,
+          name: f.name,
+          album: (el.album.value || "").trim(),
+          uploader: (el.uploader.value || "").trim(),
+          exif,
+        });
+        item.mpu = null;
+        item.status = "done";
+        setProgress(item, 1);
+        setStatus(item, done.duplicate ? "已存在，跳过" : "完成", "ok");
+        return;
+      }
+
+      setStatus(item, "申请上传…");
+      setProgress(item, 0.1);
       const signed = await api("sign", {
         name: f.name,
         size: f.size,
@@ -564,6 +613,10 @@
       setProgress(item, 1);
       setStatus(item, "完成", "ok");
     } catch (e) {
+      if (item.mpu) {
+        api("mpu-abort", { key: item.mpu.key, uploadId: item.mpu.uploadId }).catch(() => {});
+        item.mpu = null;
+      }
       if (e instanceof AuthError) {
         showLogin();
         item.status = "error";
@@ -576,6 +629,40 @@
     } finally {
       updateOverall();
     }
+  }
+
+  /* 大图分片：8MB 一片，失败自动重试 3 次 */
+  async function uploadItemParts(item, file, key, uploadId, from, to) {
+    const partSize = 8 * 1024 * 1024;
+    const total = Math.ceil(file.size / partSize);
+    const parts = [];
+
+    for (let i = 0; i < total; i++) {
+      const partNumber = i + 1;
+      const blob = file.slice(i * partSize, Math.min(file.size, (i + 1) * partSize));
+      let lastErr = null;
+
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const r = await putPart(key, uploadId, partNumber, blob, (loaded) => {
+            const done = i * partSize + loaded;
+            setProgress(item, from + (to - from) * Math.min(1, done / file.size));
+          });
+          parts.push({ partNumber, etag: r.etag });
+          lastErr = null;
+          break;
+        } catch (e) {
+          lastErr = e;
+          await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+        }
+      }
+
+      if (lastErr) throw lastErr;
+      setProgress(item, from + (to - from) * (partNumber / total));
+      setStatus(item, "分片上传 " + partNumber + " / " + total, "");
+    }
+
+    return parts;
   }
 
   async function uploadPart(item, directUrl, blob, type, from, to, key) {
