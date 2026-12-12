@@ -174,8 +174,19 @@ export function ensureSchema(db, env) {
         try {
           if ((await env.STORY_KV.get(SCHEMA_KEY)) === "1") return;
         } catch (e) {
-          /* KV 不可用时继续建表 */
+          /* KV 不可用时继续检查 */
         }
+      }
+
+      // 表已经存在时只做一次只读检查，绝不在请求路径里反复跑 DDL
+      try {
+        const row = await db.prepare("SELECT id FROM share_settings WHERE id = 1").first();
+        if (row) {
+          if (env && env.STORY_KV) env.STORY_KV.put(SCHEMA_KEY, "1").catch(() => {});
+          return;
+        }
+      } catch (e) {
+        /* 表不存在，继续建表 */
       }
 
       await db.batch([
