@@ -314,6 +314,12 @@ export async function s3CompleteMultipart(cfg, key, uploadId, parts) {
     contentType: "application/xml",
   });
   if (!res.ok) throw new Error(await s3Error(res));
+  const body = await res.text();
+  if (/<Error>/i.test(body)) {
+    const code = (body.match(/<Code>([^<]+)<\/Code>/) || [])[1] || "";
+    const msg = (body.match(/<Message>([^<]+)<\/Message>/) || [])[1] || "";
+    throw new Error("B2 合并失败：" + [code, msg].filter(Boolean).join(" · "));
+  }
   return true;
 }
 
@@ -348,12 +354,6 @@ export async function s3Delete(cfg, key) {
 export async function s3Head(cfg, key) {
   const res = await s3Request(cfg, { method: "HEAD", key });
   return res.ok;
-}
-
-/* 诊断用：返回 HEAD 的状态码 */
-export async function s3HeadInfo(cfg, key) {
-  const res = await s3Request(cfg, { method: "HEAD", key });
-  return { ok: res.ok, status: res.status };
 }
 
 /* 测试连接:列 1 个对象。能过就说明 SigV4 签名、桶名、Endpoint 全都对 */

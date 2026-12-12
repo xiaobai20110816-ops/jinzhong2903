@@ -461,11 +461,16 @@ export async function signUploads(cfg, keys, expires) {
 }
 
 export async function objectExists(cfg, key) {
-  try {
-    return await s3Head(cfg, key);
-  } catch (e) {
-    return false;
+  // B2 刚合并完/刚写入时，HEAD 可能短暂 403；重试几次再判定不存在
+  for (let i = 0; i < 3; i++) {
+    try {
+      if (await s3Head(cfg, key)) return true;
+    } catch (e) {
+      /* 继续重试 */
+    }
+    if (i < 2) await new Promise((r) => setTimeout(r, 300));
   }
+  return false;
 }
 
 /* 管理端中转上传用（B2 桶没配 CORS 时的兜底） */

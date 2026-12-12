@@ -37,7 +37,7 @@ import {
   MAX_ORIG,
   DEFAULT_QUOTA,
 } from "./_lib.js";
-import { s3Put, s3Get, s3Delete, s3CreateMultipart, s3UploadPart, s3CompleteMultipart, s3AbortMultipart, s3HeadInfo } from "../_b2.js";
+import { s3Put, s3Get, s3Delete, s3CreateMultipart, s3UploadPart, s3CompleteMultipart, s3AbortMultipart } from "../_b2.js";
 import { readTiffMeta, TiffError } from "./_tiff.js";
 
 const KEY_RE = /^[a-f0-9]{16,64}$/i;
@@ -218,9 +218,13 @@ async function handle(request, env, body) {
       return fail("合并分片失败：" + (e && e.message ? e.message : e), 502);
     }
 
+    // 给 B2 一点时间让合并结果对 HEAD 可见
+    await new Promise((r) => setTimeout(r, 600));
+
     // 合并完成后走正常 finish：校验结构、入库、写 KV
     return await handle(request, env, {
       action: "finish",
+      fromMpu: true,
       id,
       format,
       type,
@@ -233,18 +237,6 @@ async function handle(request, env, body) {
       uploader: body.uploader,
       exif: body.exif,
     });
-  }
-
-  if (action === "debug-key") {
-    const cfg = await b2Of(env);
-    if (!cfg) return fail("B2 未配置", 503);
-    const key = String(body.key || "");
-    if (!/^share\//.test(key)) return fail("key 不对");
-    const head = await s3HeadInfo(cfg, key);
-    const get = await s3Get(cfg, key, "bytes=0-0");
-    let len = -1;
-    if (get.ok) len = (await get.arrayBuffer()).byteLength;
-    return json({ ok: true, head, getStatus: get.status, len });
   }
 
   if (action === "me" || action === "stats") {
@@ -394,7 +386,8 @@ async function handle(request, env, body) {
       }
     }
 
-    const okOrig = await objectExists(cfg, keys.orig);
+    // 分片合并成功即视为原图已存在；B2 的 HEAD 在刚合并后可能短暂 403
+    const okOrig = body.fromMpu ? true : await objectExists(cfg, keys.orig);
     if (!okOrig) {
       return fail("原图还没传完整，请重试这一张", 409);
     }
