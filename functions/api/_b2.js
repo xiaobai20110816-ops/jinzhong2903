@@ -128,7 +128,11 @@ function canonicalQuery(params) {
     .filter((k) => params[k] !== undefined && params[k] !== null)
     .sort();
   return keys
-    .map((k) => encodeURIComponent(k) + "=" + encodeURIComponent(String(params[k])))
+    .map((k) => {
+      // 空值参数按 S3 习惯写成 ?uploads，而不是 ?uploads=
+      const v = String(params[k]);
+      return encodeURIComponent(k) + (v === "" ? "" : "=" + encodeURIComponent(v));
+    })
     .join("&");
 }
 
@@ -238,6 +242,76 @@ export async function s3Put(cfg, key, bytes, contentType) {
     contentType: contentType || "application/octet-stream",
   });
   if (!res.ok) throw new Error(await s3Error(res));
+  return true;
+}
+
+/* ---------- 分片上传（B2 S3 Multipart） ----------
+   浏览器只和本站 Function 通信，Function 再调 B2，
+   所以不需要给桶配 CORS，也不受单次 5GB PUT 的限制。 */
+
+export async function s3CreateMultipart(cfg, key) {
+  const res = await s3Request(cfg, { method: "POST", key, query: { uploads: "" } });
+  if (!res.ok) throw new Error(await s3Error(res));
+  const text = await res.text();
+  const m = text.match(/<UploadId>([^<]+)<\/UploadId>/);
+  if (!m) throw new Error("B2 没有返回 UploadId");
+  return m[1];
+}
+
+export async function s3UploadPart(cfg, key, uploadId, partNumber, bytes) {
+  const res = await s3Request(cfg, {
+    method: "PUT",
+    key,
+    query: { partNumber: String(partNumber), uploadId: uploadId },
+    body: bytes,
+    contentType: "application/octet-stream",
+  });
+  if (!res.ok) throw new Error(await s3Error(res));
+  const etag = res.headers.get("etag") || "";
+  if (!etag) throw new Error("B2 没有返回分片 ETag");
+  return etag;
+}
+
+function xmlEscape(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export async function s3CompleteMultipart(cfg, key, uploadId, parts) {
+  const list = parts
+    .slice()
+    .sort((a, b) => a.partNumber - b.partNumber)
+    .map(
+      (p) =>
+        "<Part><PartNumber>" +
+        p.partNumber +
+        "</PartNumber><ETag>" +
+        xmlEscape(p.etag) +
+        "</ETag></Part>"
+    )
+    .join("");
+  const xml = "<CompleteMultipartUpload>" + list + "</CompleteMultipartUpload>";
+  const res = await s3Request(cfg, {
+    method: "POST",
+    key,
+    query: { uploadId: uploadId },
+    body: xml,
+    contentType: "application/xml",
+  });
+  if (!res.ok) throw new Error(await s3Error(res));
+  return true;
+}
+
+export async function s3AbortMultipart(cfg, key, uploadId) {
+  const res = await s3Request(cfg, {
+    method: "DELETE",
+    key,
+    query: { uploadId: uploadId },
+  });
+  if (!res.ok && res.status !== 404) throw new Error(await s3Error(res));
   return true;
 }
 

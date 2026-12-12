@@ -714,53 +714,73 @@
     const f = state.tiffFile;
     if (!f) return setTiffStatus("先选一个 .tif / .tiff 文件", true);
     if (state.tiffBusy) return;
-    if (f.size > 4900 * 1000 * 1000) {
-      return setTiffStatus("文件超过 4.9GB（B2 单次上传上限 5GB）", true);
+    if (f.size > 20 * 1024 * 1024 * 1024) {
+      return setTiffStatus("文件超过 20GB", true);
     }
 
     state.tiffBusy = true;
     el.tiffStart.disabled = true;
     el.tiffNote.hidden = true;
     setTiffProgress(0.01);
-    setTiffStatus("申请上传…");
+    setTiffStatus("申请分片上传…");
 
+    let started = null;
     try {
-      const signed = await api("sign", {
+      started = await api("mpu-start", {
         name: f.name,
         size: f.size,
         type: "image/tiff",
         format: "tiff",
-        hash: "",
       });
-      if (signed.duplicate) {
-        setTiffStatus("这张 TIFF 已经在库里了", false);
-        return;
+
+      const partSize = started.partSize || 8 * 1024 * 1024;
+      const total = Math.ceil(f.size / partSize);
+      const parts = [];
+      setTiffStatus("分片上传中… 0 / " + total + "（" + fmtBytes(f.size) + "）");
+
+      for (let i = 0; i < total; i++) {
+        const partNumber = i + 1;
+        const blob = f.slice(i * partSize, Math.min(f.size, (i + 1) * partSize));
+        let lastErr = null;
+
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const r = await putPart(
+              started.key,
+              started.uploadId,
+              partNumber,
+              blob,
+              (loaded) => {
+                const done = i * partSize + loaded;
+                setTiffProgress(0.02 + 0.9 * Math.min(1, done / f.size));
+              }
+            );
+            parts.push({ partNumber, etag: r.etag });
+            lastErr = null;
+            break;
+          } catch (e) {
+            lastErr = e;
+            await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+          }
+        }
+
+        if (lastErr) throw lastErr;
+        setTiffStatus("分片上传中… " + partNumber + " / " + total);
+        setTiffProgress(0.02 + 0.9 * (partNumber / total));
       }
 
-      setTiffStatus("上传中… " + fmtBytes(f.size) + "，请保持页面打开");
-      await xhrPut(
-        signed.urls.orig,
-        f,
-        "image/tiff",
-        (p) => setTiffProgress(0.02 + p * 0.88),
-        false
-      );
-
-      setTiffProgress(0.92);
-      setTiffStatus("上传完成，正在解析金字塔…");
-      const j = await api("finish", {
-        id: signed.id,
-        format: "tiff",
-        type: "image/tiff",
+      setTiffStatus("合并分片并解析金字塔…");
+      const j = await api("mpu-finish", {
+        id: started.id,
+        key: started.key,
+        uploadId: started.uploadId,
+        parts,
         size: f.size,
         name: f.name,
-        width: 0,
-        height: 0,
-        hash: "",
         album: (el.album.value || "").trim(),
         uploader: (el.uploader.value || "").trim(),
-        exif: null,
       });
+      started = null;
 
       setTiffProgress(1);
       setTiffStatus(
@@ -776,13 +796,49 @@
     } catch (e) {
       setTiffProgress(0);
       setTiffStatus(e.message || "上传失败", true);
-      if (/CORS|网络|Failed|跨域|请求/i.test(String(e.message || ""))) {
-        el.tiffNote.hidden = false;
+      el.tiffNote.hidden = false;
+      if (started) {
+        api("mpu-abort", { key: started.key, uploadId: started.uploadId }).catch(() => {});
       }
     } finally {
       state.tiffBusy = false;
       el.tiffStart.disabled = false;
     }
+  }
+
+  /* 单个分片：同源 PUT，带 Cookie，服务器再转发给 B2 */
+  function putPart(key, uploadId, partNumber, blob, onLoaded) {
+    return new Promise((resolve, reject) => {
+      const url =
+        "/api/share/admin?op=mpu-part&key=" +
+        encodeURIComponent(key) +
+        "&uploadId=" +
+        encodeURIComponent(uploadId) +
+        "&partNumber=" +
+        partNumber;
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", url, true);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader("content-type", "application/octet-stream");
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onLoaded) onLoaded(e.loaded);
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            resolve(JSON.parse(xhr.responseText));
+          } catch (e) {
+            reject(new Error("分片响应解析失败"));
+          }
+        } else {
+          reject(
+            new Error("HTTP " + xhr.status + " " + String(xhr.responseText || "").slice(0, 160))
+          );
+        }
+      };
+      xhr.onerror = () => reject(new Error("网络错误"));
+      xhr.send(blob);
+    });
   }
 
   /* ---------------------------------------------------------- 照片管理 */

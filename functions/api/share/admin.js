@@ -30,13 +30,14 @@ import {
   putTiffMeta,
   deleteTiffMeta,
   MAX_TIFF,
+  MAX_TIFF_SINGLE,
   str,
   fail,
   json,
   MAX_ORIG,
   DEFAULT_QUOTA,
 } from "./_lib.js";
-import { s3Put, s3Get, s3Delete } from "../_b2.js";
+import { s3Put, s3Get, s3Delete, s3CreateMultipart, s3UploadPart, s3CompleteMultipart, s3AbortMultipart } from "../_b2.js";
 import { readTiffMeta, TiffError } from "./_tiff.js";
 
 const KEY_RE = /^[a-f0-9]{16,64}$/i;
@@ -113,6 +114,96 @@ async function handle(request, env, body) {
   const a = await authed(request, env);
   if (!a.ok) return fail(a.error, a.status);
 
+  /* ---------------- 超高清 TIFF 分片上传 ---------------- */
+  if (action === "mpu-start") {
+    const cfg = await b2Of(env);
+    if (!cfg) return fail("B2 未配置", 503);
+
+    const size = Number(body.size || 0);
+    if (!(size > 0) || size > MAX_TIFF) {
+      return fail("超高清 TIFF 需小于 20GB", 413);
+    }
+
+    const settings = await getSettings(env.DB);
+    const stats = await photoStats(env.DB);
+    const bucket = await bucketUsage(cfg, stats.bytes);
+    const q = quotaInfo(settings, stats, bucket.other);
+    if (q.used + size > q.quota) {
+      return fail(
+        "B2 余额不足：这张 " + fmtBytes(size) + "，整桶剩余 " + fmtBytes(q.left) +
+          "。可删旧照片或在设置里提高额度",
+        413
+      );
+    }
+
+    const id = randomHex(16);
+    const key = keysOf(id, "tif").orig;
+    try {
+      const uploadId = await s3CreateMultipart(cfg, key);
+      return json({ ok: true, id, key, uploadId, partSize: 8 * 1024 * 1024 });
+    } catch (e) {
+      return fail("创建分片上传失败：" + (e && e.message ? e.message : e), 502);
+    }
+  }
+
+  if (action === "mpu-abort") {
+    const cfg = await b2Of(env);
+    if (!cfg) return fail("B2 未配置", 503);
+    const key = String(body.key || "");
+    const uploadId = String(body.uploadId || "");
+    if (!/^share\/[a-f0-9]{16,64}\/orig\.tiff?$/i.test(key) || !uploadId) {
+      return fail("分片上传参数不对");
+    }
+    try {
+      await s3AbortMultipart(cfg, key, uploadId);
+    } catch (e) {
+      /* 取消失败不阻塞前端 */
+    }
+    return json({ ok: true });
+  }
+
+  if (action === "mpu-finish") {
+    const cfg = await b2Of(env);
+    if (!cfg) return fail("B2 未配置", 503);
+
+    const id = String(body.id || "").toLowerCase();
+    if (!KEY_RE.test(id)) return fail("照片 id 不对");
+    const key = String(body.key || "");
+    if (key !== keysOf(id, "tif").orig) return fail("上传 key 与照片 id 不匹配");
+    const uploadId = String(body.uploadId || "");
+    if (!uploadId) return fail("缺少 uploadId");
+
+    const parts = (Array.isArray(body.parts) ? body.parts : [])
+      .map((p) => ({
+        partNumber: parseInt(p && p.partNumber, 10),
+        etag: String((p && p.etag) || ""),
+      }))
+      .filter((p) => Number.isInteger(p.partNumber) && p.partNumber >= 1 && p.partNumber <= 10000 && p.etag);
+    if (!parts.length) return fail("缺少分片列表");
+
+    try {
+      await s3CompleteMultipart(cfg, key, uploadId, parts);
+    } catch (e) {
+      return fail("合并分片失败：" + (e && e.message ? e.message : e), 502);
+    }
+
+    // 合并完成后走正常 finish：校验 TIFF 结构、入库、写 KV
+    return await handle(request, env, {
+      action: "finish",
+      id,
+      format: "tiff",
+      type: "image/tiff",
+      size: body.size,
+      name: body.name,
+      width: 0,
+      height: 0,
+      hash: "",
+      album: body.album,
+      uploader: body.uploader,
+      exif: null,
+    });
+  }
+
   if (action === "me" || action === "stats") {
     const settings = await getSettings(env.DB);
     const stats = await photoStats(env.DB);
@@ -161,11 +252,11 @@ async function handle(request, env, body) {
     if (!ext) return fail("只支持 JPG / PNG / WebP / ARW / TIFF");
 
     const size = Number(body.size || 0);
-    const limit = format === "tiff" ? MAX_TIFF : MAX_ORIG;
+    const limit = format === "tiff" ? MAX_TIFF_SINGLE : MAX_ORIG;
     if (!(size > 0) || size > limit) {
       return fail(
         format === "tiff"
-          ? "超高清 TIFF 需小于 4.9GB（B2 单次上传上限 5GB）"
+          ? "超高清 TIFF 请用分片上传（单次直传上限 4.9GB）"
           : "单张原图需小于 " + Math.round(MAX_ORIG / 1048576) + "MB",
         413
       );
@@ -545,6 +636,34 @@ export async function onRequestPut({ request, env }) {
     if (!a.ok) return fail(a.error, a.status);
 
     const url = new URL(request.url);
+
+    /* 分片上传：浏览器 → 本站 Function → B2，不需要桶的 CORS */
+    if (url.searchParams.get("op") === "mpu-part") {
+      const key = String(url.searchParams.get("key") || "");
+      const uploadId = String(url.searchParams.get("uploadId") || "");
+      const partNumber = parseInt(url.searchParams.get("partNumber"), 10);
+      if (!/^share\/[a-f0-9]{16,64}\/orig\.tiff?$/i.test(key)) return fail("分片 key 不合法", 400);
+      if (!uploadId || uploadId.length > 512) return fail("uploadId 不合法", 400);
+      if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10000) {
+        return fail("partNumber 不合法", 400);
+      }
+
+      const partLen = Number(request.headers.get("content-length") || 0);
+      if (partLen > 16 * 1024 * 1024) return fail("单个分片不能超过 16MB", 413);
+      const buf = await request.arrayBuffer();
+      if (!buf.byteLength) return fail("空分片");
+      if (buf.byteLength > 16 * 1024 * 1024) return fail("单个分片不能超过 16MB", 413);
+
+      const partCfg = await b2Of(env);
+      if (!partCfg) return fail("B2 未配置", 503);
+      try {
+        const etag = await s3UploadPart(partCfg, key, uploadId, partNumber, buf);
+        return json({ ok: true, partNumber, etag });
+      } catch (e) {
+        return fail("分片上传失败：" + (e && e.message ? e.message : e), 502);
+      }
+    }
+
     const key = String(url.searchParams.get("key") || "");
     const type = String(url.searchParams.get("type") || "");
     if (!UPLOAD_KEY_RE.test(key)) return fail("上传 key 不合法", 400);

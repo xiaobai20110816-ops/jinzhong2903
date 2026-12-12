@@ -128,7 +128,7 @@
         <div class="admin-h">
           <h2>超高清 TIFF</h2>
           <div class="right">
-            <span class="hint" id="tiff-hint" style="margin:0">分块 + 金字塔 · ≤ 4.9GB</span>
+            <span class="hint" id="tiff-hint" style="margin:0">分块 + 金字塔 · 分片上传（≤20GB）</span>
           </div>
         </div>
         <div class="drop" id="tiff-drop">
@@ -143,7 +143,8 @@
         <div class="qbar" style="margin-top:10px"><i id="tiff-bar"></i></div>
         <p class="hint" id="tiff-status" hidden></p>
         <div class="notice" id="tiff-note" hidden>
-          <b>TIFF 必须直传 B2：</b>几百 MB 到几 GB 的文件走不了服务器中转。请先在 B2 桶配好 CORS（允许 PUT / GET / HEAD，来源两个站点域名，暴露 ETag）。
+          <b>分片上传：</b>文件会按 8MB 切片经本站服务器写入 B2，<b>不需要配置 CORS</b>，也不受单次 5GB 限制。
+          上传过程中请保持页面打开；失败会自动清理未完成的分片。
         </div>
       </section>
 

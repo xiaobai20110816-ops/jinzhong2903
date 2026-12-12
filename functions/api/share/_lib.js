@@ -15,7 +15,8 @@ export const COOKIE = "c103_share";
 export const SESSION_MAX = 86400; // 24 小时
 export const DEFAULT_QUOTA = 10 * 1024 * 1024 * 1024; // 10 GiB = B2 免费额度
 export const MAX_ORIG = 40 * 1024 * 1024; // 单张照片上限 40MB
-export const MAX_TIFF = 4900 * 1000 * 1000; // 超高清 TIFF 上限 4.9GB（B2 单次 PUT 上限 5GB）
+export const MAX_TIFF_SINGLE = 4900 * 1000 * 1000; // 直传 B2 的上限（5GB 单次 PUT）
+export const MAX_TIFF = 20 * 1024 * 1024 * 1024; // 分片上传上限 20GiB
 export const DEFAULT_DAYS = 30; // 默认开放 30 天
 export const KEY_PREFIX = "share/";
 export const TYPES = {
