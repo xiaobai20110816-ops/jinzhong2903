@@ -16,6 +16,7 @@
    ============================================================ */
 
 import { b2Config, s3Put, s3Get, s3Delete, s3List, s3Presign } from "./api/_b2.js";
+import { currentUser, isStaff, ensureSchema } from "./api/_utils.js";
 
 const COOKIE = "c103_admin";
 const COOKIE_PATH = "/1";
@@ -53,9 +54,9 @@ function err(message, status = 400) {
   return out({ ok: false, error: message }, status);
 }
 
-function html(body, headers) {
+function html(body, headers, status = 200) {
   return new Response(body, {
-    status: 200,
+    status: status,
     headers: {
       "content-type": "text/html; charset=utf-8",
       ...NO_STORE,
@@ -246,6 +247,45 @@ async function b2Ready(env) {
 
 /* ---------------------------------------------------------- 操作分发 */
 
+/* 安装包下载的准入：实名同学（站点登录）或持有 /1 密码（管理 Cookie / Bearer）。
+   「实名」按站点口径：verified=1，管理员和服主即便没走实名审核也放行。 */
+async function canDownloadPackage(request, env) {
+  const a = await authed(request, env);
+  if (a.ok) return true;
+  if (!env || !env.DB) return false;
+  try {
+    await ensureSchema(env.DB);
+    const me = await currentUser(request, env);
+    return !!(me && (me.verified || isStaff(me)));
+  } catch (e) {
+    return false;
+  }
+}
+
+/* 被拦下来时：浏览器给个能点的页面，软件里给 JSON（installFlow 只认状态码） */
+function downloadDenied(request) {
+  const accept = (request.headers.get("accept") || "").toLowerCase();
+  if (accept.indexOf("text/html") < 0) {
+    return err("安装包只对实名同学开放，请先在站内登录并完成实名", 403);
+  }
+  return html(`<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>需要实名 · OptiDesk</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f17;color:#e6ebf5;font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+.card{width:min(92vw,380px);padding:26px;border-radius:16px;background:#141a26;border:1px solid #263043;text-align:center}
+h1{margin:0 0 10px;font-size:17px}p{margin:0 0 18px;color:#8b95a8;font-size:13px}
+a{display:inline-block;margin:0 4px;padding:10px 16px;border-radius:10px;background:#3b6ef5;color:#fff;text-decoration:none;font-size:13px}
+a.ghost{background:#24314a;color:#cdd6e6}
+</style></head><body>
+<div class="card">
+<h1>安装包只对实名同学开放</h1>
+<p>这个安装包只给完成实名的同学下载。<br>还没登录或还没通过实名的话，先去账号页处理。</p>
+<a href="/account.html">去登录 / 实名</a>
+<a class="ghost" href="/1">用 /1 密码登录</a>
+</div></body></html>`, null, 403);
+}
+
 const HELP = [
   "GET  /1                         浏览器登录 / 控制台；带 ?op= 时走只读接口",
   "POST /1  JSON {op,...}          所有写操作与 D1 操作",
@@ -256,7 +296,7 @@ const HELP = [
   "    query{sql,params?} | insert{table,values} | update{table,values,where} | delete{table,where|all:true}",
   "密码：password.set{password} | password.clear | password.status",
   "B2：b2.list{prefix?,maxKeys?,token?} | b2.download?key= | b2.put | b2.delete{key}",
-  "    b2.presign{method,key,expires?} 生成直传/直下 URL；package/download 下载 OptiDesk 安装包",
+  "    b2.presign{method,key,expires?} 生成直传/直下 URL；download / launcher 下载安装包（实名同学或 /1 登录可用）",
 ].join("\n");
 
 async function handleOp(op, p, env, request) {
@@ -267,7 +307,9 @@ async function handleOp(op, p, env, request) {
   }
 
   /* ---------------- B2 ---------------- */
-  if (op === "package" || op === "download" || op === "launcher") {
+  if (op === "download" || op === "launcher") {
+    // 只给实名同学或持有 /1 密码的人；latest 仍然公开，方便已装的软件查版本
+    if (!(await canDownloadPackage(request, env))) return downloadDenied(request);
     const cfg = await b2Ready(env);
     const url = await s3Presign(cfg, "GET", PACKAGE_KEY, 900, PACKAGE_NAME);
     return new Response(null, {

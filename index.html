@@ -206,8 +206,9 @@
       </div>
     </section>
 
-    <!-- ========== OptiDesk 下载:主页唯一的下载入口,放在页面最底部 ========== -->
-    <section class="optidesk-download" aria-label="下载 OptiDesk">
+    <!-- ========== OptiDesk 下载:主页唯一的下载入口,放在页面最底部 ==========
+         默认隐藏,只有注册并完成实名的同学(和服主/管理员)能看到 -->
+    <section class="optidesk-download" aria-label="下载 OptiDesk" hidden>
       <div class="container">
         <div class="od-card">
           <a class="od-btn" href="https://jinzhong2903.me/1?op=download" aria-label="下载 OptiDesk Windows 安装版">下载 OptiDesk</a>
@@ -222,6 +223,19 @@
 
   <script src="assets/js/nav.js?v=20261205b"></script>
   <script src="assets/js/mention.js"></script>
+  <script>
+    // OptiDesk 下载入口:只给实名同学(和服主/管理员)看。
+    // 页面默认藏着,等 nav.js 拿到登录态再决定要不要亮出来
+    (function () {
+      const box = document.querySelector(".optidesk-download");
+      if (!box) return;
+      const A = window.C103Auth;
+      if (!A) return;
+      (A.ready || A.refresh() || Promise.resolve()).then(function () {
+        box.hidden = !A.canViewSections();
+      });
+    })();
+  </script>
   <script>
     // ========== 封面视频:加载失败自动隐藏,露出粒子背景;滚出屏幕暂停省电 ==========
     (function () {

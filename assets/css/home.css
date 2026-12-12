@@ -274,6 +274,7 @@ body.poster .site-header:not(.is-scrolled) {
 .optidesk-download {
   padding: 12px 0 72px;
 }
+.optidesk-download[hidden] { display: none; }
 .od-card {
   display: flex;
   flex-direction: column;
