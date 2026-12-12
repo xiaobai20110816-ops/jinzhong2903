@@ -157,11 +157,8 @@ async function parseLevel(reader, ifd, hdr) {
 
   const tw = await tagScalar(reader, t[322], hdr, 0);
   const th = await tagScalar(reader, t[323], hdr, 0);
-  if (!tw || !th) {
-    throw new TiffError(
-      "这张 TIFF 不是分块（tiled）格式，网站需要按瓦片读取。请在导出时勾选 TILED=YES（GDAL/QGIS 的创建选项）后重试。"
-    );
-  }
+  // 没有瓦片标签的 IFD（缩略图 / 蒙版）直接跳过，后面再判断整体是不是分块
+  if (!tw || !th) return null;
 
   if (!t[324] || !t[325]) {
     throw new TiffError("这张 TIFF 缺少瓦片索引（TileOffsets/TileByteCounts），文件可能不完整。");
@@ -232,6 +229,7 @@ export async function readTiffMeta(reader) {
   const seen = new Set();
   const queue = [ifd0];
   let guard = 0;
+  let sawImage = false;
 
   while (queue.length && guard++ < 40) {
     const off = queue.shift();
@@ -240,6 +238,7 @@ export async function readTiffMeta(reader) {
 
     const ifd = await readIfd(reader, off, hdr);
     if (ifd.tags[256] && ifd.tags[257]) {
+      sawImage = true;
       const lv = await parseLevel(reader, ifd, hdr);
       if (lv) levels.push(lv);
     }
@@ -250,7 +249,13 @@ export async function readTiffMeta(reader) {
     if (ifd.next) queue.push(ifd.next);
   }
 
-  if (!levels.length) throw new TiffError("TIFF 里没有找到图像数据。");
+  if (!levels.length) {
+    throw new TiffError(
+      sawImage
+        ? "这张 TIFF 不是分块（tiled）格式，网站需要按瓦片读取。请在导出时勾选 TILED=YES（GDAL/QGIS 的创建选项）后重试。"
+        : "TIFF 里没有找到图像数据。"
+    );
+  }
 
   levels.sort((a, b) => b.w - a.w || b.h - a.h);
   const uniq = [];
