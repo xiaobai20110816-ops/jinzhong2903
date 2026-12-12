@@ -26,6 +26,7 @@ import {
   objectExists,
   randomHex,
   publicPhoto,
+  cleanExif,
   str,
   fail,
   json,
@@ -202,6 +203,9 @@ async function handle(request, env, body) {
     if (hash && !HASH_RE.test(hash)) return fail("hash 格式不对");
     if (!hash) hash = "";
 
+    const exif = cleanExif(body.exif);
+    const exifJson = exif ? JSON.stringify(exif) : null;
+
     const keys = keysOf(id, ext);
 
     if (hash) {
@@ -240,8 +244,8 @@ async function handle(request, env, body) {
     try {
       await env.DB.prepare(
         "INSERT INTO share_photos " +
-          "(id, name, caption, album, orig_key, thumb_key, preview_key, size, width, height, hash, hidden, created_at) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)"
+          "(id, name, caption, album, orig_key, thumb_key, preview_key, size, width, height, hash, exif, hidden, created_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)"
       )
         .bind(
           id,
@@ -255,6 +259,7 @@ async function handle(request, env, body) {
           width,
           height,
           hash || null,
+          exifJson,
           Date.now()
         )
         .run();

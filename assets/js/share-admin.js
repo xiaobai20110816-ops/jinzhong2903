@@ -12,6 +12,12 @@
   const GB = 1024 * 1024 * 1024;
   const OK_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
+  // exif.js 没加载成功时静默跳过，不影响上传
+  const exifOf = (file) =>
+    window.C103Exif && window.C103Exif.read
+      ? window.C103Exif.read(file)
+      : Promise.resolve(null);
+
   const state = {
     settings: null,
     stats: null,
@@ -117,6 +123,21 @@
       d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) +
       "T" + p(d.getHours()) + ":" + p(d.getMinutes())
     );
+  }
+
+  function exifSummary(ex) {
+    if (!ex) return "";
+    return [
+      ex.camera,
+      ex.lens,
+      ex.focal,
+      ex.aperture,
+      ex.shutter,
+      ex.iso ? "ISO " + ex.iso : "",
+      ex.shot_at,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }
 
   function fromLocalInput(v) {
@@ -443,6 +464,9 @@
       setProgress(item, 0.06);
       const images = await makeImages(f);
 
+      setStatus(item, "读取相机信息…");
+      const exif = await exifOf(f);
+
       setStatus(item, "申请上传…");
       setProgress(item, 0.1);
       const signed = await api("sign", {
@@ -482,6 +506,7 @@
         hash,
         name: f.name,
         album: (el.album.value || "").trim(),
+        exif,
       });
 
       item.status = "done";
@@ -663,7 +688,12 @@
     });
 
     row.append(hide, del);
-    body.append(cap, album, row);
+
+    const exifLine = document.createElement("p");
+    exifLine.className = "aphoto-exif";
+    exifLine.textContent = exifSummary(p.exif) || "无相机信息";
+
+    body.append(cap, album, exifLine, row);
     card.append(wrap, body);
     return card;
   }

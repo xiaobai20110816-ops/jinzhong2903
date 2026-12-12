@@ -180,6 +180,7 @@ export function ensureSchema(db) {
              width INTEGER NOT NULL DEFAULT 0,
              height INTEGER NOT NULL DEFAULT 0,
              hash TEXT,
+             exif TEXT,
              hidden INTEGER NOT NULL DEFAULT 0,
              created_at INTEGER NOT NULL
            )`
@@ -204,6 +205,21 @@ export function ensureSchema(db) {
            )`
         ),
       ]);
+      // 老表补列：EXIF 相机信息（今天早些时候建的表还没有这一列）
+      try {
+        const cols = await db.prepare("PRAGMA table_info(share_photos)").all();
+        const has = (cols.results || []).some((c) => c.name === "exif");
+        if (!has) {
+          await db.prepare("ALTER TABLE share_photos ADD COLUMN exif TEXT").run();
+        }
+      } catch (e) {
+        // PRAGMA 不可用或并发下别的实例刚加过：再试一次，重复列的错误忽略
+        try {
+          await db.prepare("ALTER TABLE share_photos ADD COLUMN exif TEXT").run();
+        } catch (e2) {
+          /* 列已存在 */
+        }
+      }
       const now = Date.now();
       await db
         .prepare(
@@ -266,6 +282,31 @@ export function keysOf(id, ext) {
   };
 }
 
+export function parseExif(raw) {
+  if (!raw) return null;
+  try {
+    const o = JSON.parse(raw);
+    return o && typeof o === "object" ? o : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/* 只收展示需要的字段，限长；GPS 之类的位置信息根本不接收 */
+export function cleanExif(v) {
+  if (!v || typeof v !== "object") return null;
+  const limits = { camera: 80, lens: 80, focal: 20, aperture: 20, shutter: 20, iso: 12, shot_at: 40 };
+  const out = {};
+  for (const k of Object.keys(limits)) {
+    const s = String(v[k] == null ? "" : v[k])
+      .replace(/[\r\n\t]/g, " ")
+      .trim()
+      .slice(0, limits[k]);
+    if (s) out[k] = s;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 export function publicPhoto(row) {
   return {
     id: row.id,
@@ -276,6 +317,7 @@ export function publicPhoto(row) {
     width: Number(row.width),
     height: Number(row.height),
     created_at: Number(row.created_at),
+    exif: parseExif(row.exif),
     thumb: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=thumb",
     preview: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=preview",
     original: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=orig",

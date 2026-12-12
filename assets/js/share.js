@@ -35,6 +35,7 @@
     lbImg: $("#lb-img"),
     lbName: $("#lb-name"),
     lbMeta: $("#lb-meta"),
+    lbExif: $("#lb-exif"),
     lbDl: $("#lb-dl"),
     lbPrev: $("#lb-prev"),
     lbNext: $("#lb-next"),
@@ -67,6 +68,21 @@
 
   function errorText(e) {
     return e && e.message ? e.message : String(e);
+  }
+
+  function exifSummary(ex) {
+    if (!ex) return "";
+    return [
+      ex.camera,
+      ex.lens,
+      ex.focal,
+      ex.aperture,
+      ex.shutter,
+      ex.iso ? "ISO " + ex.iso : "",
+      ex.shot_at,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }
 
   /* ---------------------------------------------------------- 加载 */
@@ -245,6 +261,9 @@
     bits.push(fmtBytes(p.size));
     if (p.width && p.height) bits.push(p.width + "×" + p.height);
     el.lbMeta.textContent = bits.join(" · ");
+    const exifText = exifSummary(p.exif);
+    el.lbExif.textContent = exifText;
+    el.lbExif.hidden = !exifText;
     el.lbDl.href = p.download;
     el.lbDl.setAttribute("download", p.name || "photo");
     el.lbDl.textContent = "下载原图 · " + fmtBytes(p.size);
