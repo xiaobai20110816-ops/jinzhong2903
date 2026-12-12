@@ -1,0 +1,471 @@
+/* ============================================================
+   照片分享 · 管理接口（仅服主）
+   POST /api/share/admin   { action, ... }
+   GET  /api/share/admin?action=me|list|stats
+   PUT  /api/share/admin?key=...&type=...   （B2 未配 CORS 时的中转上传）
+
+   认证：Authorization: Bearer <ADMIN_TOKEN>，或 /1 同款密码登录后
+   拿到的 HttpOnly Cookie（c103_share，Path=/，24 小时）。
+   ============================================================ */
+
+import {
+  ensureSchema,
+  getSettings,
+  photoStats,
+  authed,
+  verifyPassword,
+  sessionOf,
+  tokenOf,
+  cookieSet,
+  cookieClear,
+  b2Of,
+  extOfType,
+  keysOf,
+  signUploads,
+  objectExists,
+  randomHex,
+  publicPhoto,
+  str,
+  fail,
+  json,
+  MAX_ORIG,
+  DEFAULT_QUOTA,
+} from "./_lib.js";
+import { s3Put, s3Delete } from "../_b2.js";
+
+const KEY_RE = /^[a-f0-9]{16,64}$/i;
+const HASH_RE = /^[a-f0-9]{64}$/i;
+const UPLOAD_KEY_RE =
+  /^share\/[a-f0-9]{16,64}\/(orig\.(jpg|png|webp)|thumb\.jpg|preview\.jpg)$/i;
+
+function quotaInfo(settings, stats) {
+  const used = Number(stats.bytes || 0);
+  const quota = Number(settings.quota_bytes || DEFAULT_QUOTA);
+  const left = Math.max(0, quota - used);
+  const percent = quota > 0 ? Math.min(100, Math.round((used / quota) * 1000) / 10) : 0;
+  return { used, quota, left, percent };
+}
+
+function adminPhoto(row) {
+  const p = publicPhoto(row);
+  return {
+    ...p,
+    hidden: !!row.hidden,
+    thumb: p.thumb + "&a=1",
+    preview: p.preview + "&a=1",
+    original: p.original + "&a=1",
+  };
+}
+
+async function bodyOf(request) {
+  try {
+    return await request.json();
+  } catch (e) {
+    return {};
+  }
+}
+
+async function handle(request, env, body) {
+  if (!env.DB) return fail("未绑定 D1（env.DB）", 503);
+  await ensureSchema(env.DB);
+
+  const action = String(body.action || "").trim();
+
+  /* ---------------- 登录 / 退出 ---------------- */
+  if (action === "login") {
+    const token = tokenOf(env);
+    if (!token) return fail("服务端未配置 ADMIN_TOKEN", 503);
+    const pw = String(body.password || "");
+    if (!pw) return fail("请输入密码");
+    if (!(await verifyPassword(pw, env))) return fail("密码不正确", 401);
+    return json({ ok: true }, 200, { "set-cookie": cookieSet(await sessionOf(token)) });
+  }
+
+  if (action === "logout") {
+    return json({ ok: true }, 200, { "set-cookie": cookieClear() });
+  }
+
+  /* ---------------- 以下全部需要认证 ---------------- */
+  const a = await authed(request, env);
+  if (!a.ok) return fail(a.error, a.status);
+
+  if (action === "me" || action === "stats") {
+    const settings = await getSettings(env.DB);
+    const stats = await photoStats(env.DB);
+    const cfg = await b2Of(env);
+    return json({
+      ok: true,
+      authed: true,
+      mode: a.mode,
+      settings,
+      stats,
+      quota: quotaInfo(settings, stats),
+      b2Ready: !!cfg,
+    });
+  }
+
+  if (action === "list") {
+    const settings = await getSettings(env.DB);
+    const stats = await photoStats(env.DB);
+    const cfg = await b2Of(env);
+    const { results } = await env.DB.prepare(
+      "SELECT * FROM share_photos ORDER BY created_at DESC"
+    ).all();
+    return json({
+      ok: true,
+      settings,
+      stats,
+      quota: quotaInfo(settings, stats),
+      b2Ready: !!cfg,
+      photos: (results || []).map(adminPhoto),
+    });
+  }
+
+  /* ---------------- 签名：浏览器直传 B2 ---------------- */
+  if (action === "sign") {
+    const cfg = await b2Of(env);
+    if (!cfg) return fail("B2 未配置，先在 /1 的 B2 设置里接上", 503);
+
+    const type = String(body.type || "").toLowerCase();
+    const ext = extOfType(type);
+    if (!ext) return fail("只支持 JPG / PNG / WebP");
+
+    const size = Number(body.size || 0);
+    if (!(size > 0) || size > MAX_ORIG)
+      return fail("单张原图需小于 " + Math.round(MAX_ORIG / 1048576) + "MB", 413);
+
+    const settings = await getSettings(env.DB);
+    const stats = await photoStats(env.DB);
+    const q = quotaInfo(settings, stats);
+    if (q.used + size > q.quota) {
+      return fail(
+        "存储余额不足：还需要 " +
+          fmtBytes(size) +
+          "，剩余 " +
+          fmtBytes(q.left) +
+          "。可在设置里提高上限或删掉旧照片",
+        413
+      );
+    }
+
+    const hash = String(body.hash || "").toLowerCase();
+    if (hash) {
+      if (!HASH_RE.test(hash)) return fail("hash 格式不对");
+      const dup = await env.DB.prepare(
+        "SELECT * FROM share_photos WHERE hash = ? LIMIT 1"
+      )
+        .bind(hash)
+        .first();
+      if (dup) return json({ ok: true, duplicate: true, photo: adminPhoto(dup) });
+    }
+
+    const id = randomHex(16);
+    const keys = keysOf(id, ext);
+    const urls = await signUploads(cfg, keys);
+    return json({ ok: true, id, keys, urls });
+  }
+
+  /* ---------------- 完成：元数据入库 ---------------- */
+  if (action === "finish") {
+    const cfg = await b2Of(env);
+    if (!cfg) return fail("B2 未配置", 503);
+
+    const id = String(body.id || "").toLowerCase();
+    if (!KEY_RE.test(id)) return fail("照片 id 不对");
+
+    const type = String(body.type || "").toLowerCase();
+    const ext = extOfType(type);
+    if (!ext) return fail("只支持 JPG / PNG / WebP");
+
+    const size = Number(body.size || 0);
+    if (!(size > 0) || size > MAX_ORIG) return fail("原图大小不对", 413);
+
+    const name = str(body.name || "未命名", 200).replace(/[\\\r\n\t]/g, " ").trim() || "未命名";
+    const caption = str(body.caption || "", 500).trim();
+    const album = str(body.album || "", 60).trim();
+    const width = Math.max(0, Math.min(200000, parseInt(body.width, 10) || 0));
+    const height = Math.max(0, Math.min(200000, parseInt(body.height, 10) || 0));
+    let hash = String(body.hash || "").toLowerCase();
+    if (hash && !HASH_RE.test(hash)) return fail("hash 格式不对");
+    if (!hash) hash = "";
+
+    const keys = keysOf(id, ext);
+
+    if (hash) {
+      const dup = await env.DB.prepare(
+        "SELECT * FROM share_photos WHERE hash = ? LIMIT 1"
+      )
+        .bind(hash)
+        .first();
+      if (dup) {
+        // 同一个 id 重试 finish（上次其实成功了）时，绝不能删自己的图
+        if (dup.id !== id) {
+          await Promise.all(
+            [keys.orig, keys.thumb, keys.preview].map((k) => s3Delete(cfg, k).catch(() => {}))
+          );
+        }
+        return json({ ok: true, duplicate: true, photo: adminPhoto(dup) });
+      }
+    }
+
+    const okOrig = await objectExists(cfg, keys.orig);
+    const okThumb = await objectExists(cfg, keys.thumb);
+    const okPrev = await objectExists(cfg, keys.preview);
+    if (!okOrig || !okThumb || !okPrev) {
+      return fail(
+        "图片还没传完整（原图" +
+          (okOrig ? "✓" : "✗") +
+          " 缩略图" +
+          (okThumb ? "✓" : "✗") +
+          " 预览图" +
+          (okPrev ? "✓" : "✗") +
+          "），请重试这一张",
+        409
+      );
+    }
+
+    try {
+      await env.DB.prepare(
+        "INSERT INTO share_photos " +
+          "(id, name, caption, album, orig_key, thumb_key, preview_key, size, width, height, hash, hidden, created_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)"
+      )
+        .bind(
+          id,
+          name,
+          caption,
+          album,
+          keys.orig,
+          keys.thumb,
+          keys.preview,
+          size,
+          width,
+          height,
+          hash || null,
+          Date.now()
+        )
+        .run();
+    } catch (e) {
+      // 并发下可能撞唯一索引：把已有的那张返回给前端，并清掉刚传上来的副本
+      if (hash) {
+        const dup = await env.DB.prepare(
+          "SELECT * FROM share_photos WHERE hash = ? LIMIT 1"
+        )
+          .bind(hash)
+          .first();
+        if (dup) {
+          if (dup.id !== id) {
+            await Promise.all(
+              [keys.orig, keys.thumb, keys.preview].map((k) => s3Delete(cfg, k).catch(() => {}))
+            );
+          }
+          return json({ ok: true, duplicate: true, photo: adminPhoto(dup) });
+        }
+      }
+      throw e;
+    }
+
+    const row = await env.DB.prepare("SELECT * FROM share_photos WHERE id = ?")
+      .bind(id)
+      .first();
+    if (!row) return fail("入库后读取失败，请刷新重试", 500);
+    return json({ ok: true, photo: adminPhoto(row) });
+  }
+
+  /* ---------------- 修改单张 ---------------- */
+  if (action === "update") {
+    const id = String(body.id || "").toLowerCase();
+    if (!KEY_RE.test(id)) return fail("照片 id 不对");
+
+    const sets = [];
+    const params = [];
+    if (body.caption !== undefined) {
+      sets.push("caption = ?");
+      params.push(str(body.caption, 500).trim());
+    }
+    if (body.album !== undefined) {
+      sets.push("album = ?");
+      params.push(str(body.album, 60).trim());
+    }
+    if (body.hidden !== undefined) {
+      sets.push("hidden = ?");
+      params.push(body.hidden ? 1 : 0);
+    }
+    if (!sets.length) return fail("没有要改的字段");
+
+    params.push(id);
+    await env.DB.prepare("UPDATE share_photos SET " + sets.join(", ") + " WHERE id = ?")
+      .bind(...params)
+      .run();
+    return json({ ok: true });
+  }
+
+  /* ---------------- 批量隐藏 / 取消隐藏 ---------------- */
+  if (action === "hide") {
+    const raw = Array.isArray(body.ids) ? body.ids : [body.id];
+    const ids = raw
+      .map((x) => String(x || "").toLowerCase())
+      .filter((x) => KEY_RE.test(x))
+      .slice(0, 200);
+    if (!ids.length) return fail("没有要操作的照片");
+
+    const hidden = body.hidden ? 1 : 0;
+    const marks = ids.map(() => "?").join(",");
+    await env.DB.prepare("UPDATE share_photos SET hidden = ? WHERE id IN (" + marks + ")")
+      .bind(hidden, ...ids)
+      .run();
+    return json({ ok: true, updated: ids.length, hidden: !!hidden });
+  }
+
+  /* ---------------- 删除（支持批量） ---------------- */
+  if (action === "delete") {
+    const raw = Array.isArray(body.ids) ? body.ids : [body.id];
+    // 每张照片要删 3 个 B2 对象；Workers 免费版单次请求最多 50 个子请求，
+    // 所以一次只收 15 张，前端分批发
+    const ids = raw
+      .map((x) => String(x || "").toLowerCase())
+      .filter((x) => KEY_RE.test(x))
+      .slice(0, 15);
+    if (!ids.length) return fail("没有要删的照片");
+
+    const marks = ids.map(() => "?").join(",");
+    const { results } = await env.DB.prepare(
+      "SELECT id, orig_key, thumb_key, preview_key FROM share_photos WHERE id IN (" +
+        marks +
+        ")"
+    )
+      .bind(...ids)
+      .all();
+
+    const rows = results || [];
+    const cfg = await b2Of(env);
+    const warnings = [];
+
+    if (cfg) {
+      const jobs = [];
+      for (const r of rows) {
+        for (const k of [r.orig_key, r.thumb_key, r.preview_key]) {
+          if (k) {
+            jobs.push(
+              s3Delete(cfg, k).catch((e) => warnings.push(k + ": " + e.message))
+            );
+          }
+        }
+      }
+      await Promise.all(jobs);
+    }
+
+    if (rows.length) {
+      const dm = rows.map(() => "?").join(",");
+      await env.DB.prepare("DELETE FROM share_photos WHERE id IN (" + dm + ")")
+        .bind(...rows.map((r) => r.id))
+        .run();
+    }
+
+    return json({ ok: true, deleted: rows.length, warnings });
+  }
+
+  /* ---------------- 分享设置 ---------------- */
+  if (action === "settings") {
+    const cur = await getSettings(env.DB);
+    const stats = await photoStats(env.DB);
+
+    const title = body.title === undefined ? cur.title : str(body.title, 60).trim() || cur.title;
+    const active = body.active === undefined ? (cur.active ? 1 : 0) : body.active ? 1 : 0;
+    let expires_at = cur.expires_at;
+    if (body.expires_at !== undefined) {
+      if (body.expires_at === null || body.expires_at === "") expires_at = null;
+      else {
+        const n = Number(body.expires_at);
+        if (!Number.isFinite(n)) return fail("到期时间格式不对");
+        expires_at = Math.round(n);
+      }
+    }
+    let quota = body.quota_bytes === undefined ? cur.quota_bytes : Number(body.quota_bytes);
+    if (!Number.isFinite(quota) || quota < 0) return fail("容量上限格式不对");
+    if (quota > 0 && quota < stats.bytes) {
+      return fail(
+        "容量上限不能小于已用空间（" + fmtBytes(stats.bytes) + "）",
+        400
+      );
+    }
+
+    await env.DB.prepare(
+      "UPDATE share_settings SET title = ?, active = ?, expires_at = ?, quota_bytes = ? WHERE id = 1"
+    )
+      .bind(title, active, expires_at, quota)
+      .run();
+
+    const settings = await getSettings(env.DB);
+    return json({ ok: true, settings, stats, quota: quotaInfo(settings, stats) });
+  }
+
+  return fail("未知 action：" + (action || "(空)"), 400);
+}
+
+function fmtBytes(n) {
+  n = Number(n || 0);
+  if (n < 1024) return n + " B";
+  if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+  if (n < 1073741824) return (n / 1048576).toFixed(1) + " MB";
+  return (n / 1073741824).toFixed(2) + " GB";
+}
+
+/* ---------------------------------------------------------- 路由 */
+
+export async function onRequestPost({ request, env }) {
+  try {
+    return await handle(request, env, await bodyOf(request));
+  } catch (e) {
+    return fail("操作失败：" + (e && e.message ? e.message : String(e)), 500);
+  }
+}
+
+export async function onRequestGet({ request, env }) {
+  try {
+    const action = new URL(request.url).searchParams.get("action") || "me";
+    return await handle(request, env, { action });
+  } catch (e) {
+    return fail("操作失败：" + (e && e.message ? e.message : String(e)), 500);
+  }
+}
+
+/* B2 桶没配 CORS 时的中转上传：浏览器 → Function → B2。
+   只允许管理端，key 必须落在 share/ 下，单次最大 40MB。 */
+export async function onRequestPut({ request, env }) {
+  try {
+    if (!env.DB) return fail("未绑定 D1（env.DB）", 503);
+    await ensureSchema(env.DB);
+
+    const a = await authed(request, env);
+    if (!a.ok) return fail(a.error, a.status);
+
+    const url = new URL(request.url);
+    const key = String(url.searchParams.get("key") || "");
+    const type = String(url.searchParams.get("type") || "");
+    if (!UPLOAD_KEY_RE.test(key)) return fail("上传 key 不合法", 400);
+
+    const len = Number(request.headers.get("content-length") || 0);
+    if (len > MAX_ORIG) return fail("单次上传不能超过 40MB", 413);
+
+    const buf = await request.arrayBuffer();
+    if (!buf.byteLength) return fail("空文件");
+    if (buf.byteLength > MAX_ORIG) return fail("单次上传不能超过 40MB", 413);
+
+    const cfg = await b2Of(env);
+    if (!cfg) return fail("B2 未配置", 503);
+
+    const ct = key.endsWith(".jpg") || key.endsWith(".jpeg")
+      ? "image/jpeg"
+      : key.endsWith(".png")
+        ? "image/png"
+        : key.endsWith(".webp")
+          ? "image/webp"
+          : type || "application/octet-stream";
+
+    await s3Put(cfg, key, buf, ct);
+    return json({ ok: true, key, size: buf.byteLength });
+  } catch (e) {
+    return fail("中转上传失败：" + (e && e.message ? e.message : String(e)), 500);
+  }
+}

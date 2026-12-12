@@ -1,0 +1,343 @@
+/* ============================================================
+   照片分享 · 共享工具
+   ------------------------------------------------------------
+   - 数据表：share_photos（照片元数据）/ share_settings（分享设置）
+   - 图片存 B2：share/<id>/orig.*、thumb.jpg、preview.jpg
+   - 管理端复用 /1 的 ADMIN_TOKEN + ADMIN_PASSWORD 权限模型
+   - 公开页只读；到期或关闭后公开接口一律拒绝
+
+   这个文件以 _ 开头，Pages Functions 不会把它当成路由。
+   ============================================================ */
+
+import { b2Config, s3Get, s3Put, s3Delete, s3List, s3Presign, s3Head } from "../_b2.js";
+
+export const COOKIE = "c103_share";
+export const SESSION_MAX = 86400; // 24 小时
+export const DEFAULT_QUOTA = 20 * 1024 * 1024 * 1024; // 20 GiB（几百张 20-30MB 的照片够放）
+export const MAX_ORIG = 40 * 1024 * 1024; // 单张原图上限 40MB
+export const DEFAULT_DAYS = 30; // 默认开放 30 天
+export const KEY_PREFIX = "share/";
+export const TYPES = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+
+const enc = new TextEncoder();
+const NO_STORE = {
+  "cache-control": "no-store",
+  "x-robots-tag": "noindex, nofollow",
+};
+
+/* ---------------------------------------------------------- 响应 */
+
+export function json(data, status = 200, headers) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      ...NO_STORE,
+      ...(headers || {}),
+    },
+  });
+}
+
+export function fail(message, status = 400) {
+  return json({ ok: false, error: message }, status);
+}
+
+export function clamp(n, a, b) {
+  n = parseInt(n, 10);
+  return Number.isFinite(n) ? Math.max(a, Math.min(b, n)) : a;
+}
+
+export function str(v, max) {
+  return String(v == null ? "" : v).slice(0, max);
+}
+
+export function safeEq(a, b) {
+  a = String(a);
+  b = String(b);
+  if (a.length !== b.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}
+
+export function randomHex(n = 16) {
+  const b = new Uint8Array(n);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/* ---------------------------------------------------------- 认证 */
+
+export function tokenOf(env) {
+  return String((env && env.ADMIN_TOKEN) || "").trim();
+}
+
+export function passwordOf(env) {
+  return String((env && env.ADMIN_PASSWORD) || "").trim() || tokenOf(env);
+}
+
+const PW_KEY = "admin_password_sha256";
+
+export async function hashPassword(pw) {
+  const d = await crypto.subtle.digest("SHA-256", enc.encode("c103-admin-pw:" + String(pw)));
+  return Array.from(new Uint8Array(d), (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/* 与 /1 完全一致的密码规则：env 是权威来源，D1 可放一个「env 指纹:密码哈希」
+   的临时覆盖；env 一换，旧覆盖自动失效。 */
+async function dbPasswordOverride(env) {
+  if (!env || !env.DB) return null;
+  try {
+    const r = await env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(PW_KEY).first();
+    if (!r || !r.value) return null;
+    const parts = String(r.value).split(":");
+    return parts.length === 2 ? { env: parts[0], hash: parts[1] } : { env: "", hash: parts[0] };
+  } catch (e) {
+    return null;
+  }
+}
+
+async function clearDbPassword(env) {
+  if (!env || !env.DB) return;
+  try {
+    await env.DB.prepare("DELETE FROM settings WHERE key = ?").bind(PW_KEY).run();
+  } catch (e) {
+    /* 忽略 */
+  }
+}
+
+export async function verifyPassword(pw, env) {
+  const envPw = passwordOf(env);
+  const envHash = await hashPassword(envPw);
+  const ov = await dbPasswordOverride(env);
+
+  if (ov && ov.env && ov.env !== envHash) {
+    await clearDbPassword(env);
+    return !!envPw && safeEq(pw, envPw);
+  }
+  if (envPw && safeEq(pw, envPw)) return true;
+  if (ov && ov.hash) return safeEq(ov.hash, await hashPassword(pw));
+  return false;
+}
+
+export async function sessionOf(token) {
+  const d = await crypto.subtle.digest("SHA-256", enc.encode("c103-admin:" + token));
+  return Array.from(new Uint8Array(d), (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+export function getCookie(request, name) {
+  const c = request.headers.get("cookie") || "";
+  const m = c.match(new RegExp("(?:^|;\\s*)" + name + "=([^;]*)"));
+  return m ? decodeURIComponent(m[1]) : "";
+}
+
+export function cookieSet(v) {
+  return COOKIE + "=" + v + "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=" + SESSION_MAX;
+}
+
+export function cookieClear() {
+  return COOKIE + "=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0";
+}
+
+export async function authed(request, env) {
+  const token = tokenOf(env);
+  if (!token) return { ok: false, error: "服务端未配置 ADMIN_TOKEN", status: 503 };
+
+  const h = request.headers.get("authorization") || "";
+  if (/^bearer\s/i.test(h)) {
+    return safeEq(h.replace(/^bearer\s+/i, "").trim(), token)
+      ? { ok: true, mode: "bearer" }
+      : { ok: false, error: "Token 不正确", status: 401 };
+  }
+
+  const c = getCookie(request, COOKIE);
+  if (c && safeEq(c, await sessionOf(token))) return { ok: true, mode: "cookie" };
+  return { ok: false, error: "需要认证", status: 401 };
+}
+
+/* ---------------------------------------------------------- 数据表 */
+
+let schemaPromise = null;
+
+export function ensureSchema(db) {
+  if (!schemaPromise) {
+    schemaPromise = (async () => {
+      await db.batch([
+        db.prepare(
+          `CREATE TABLE IF NOT EXISTS share_photos (
+             id TEXT PRIMARY KEY,
+             name TEXT NOT NULL,
+             caption TEXT NOT NULL DEFAULT '',
+             album TEXT NOT NULL DEFAULT '',
+             orig_key TEXT NOT NULL,
+             thumb_key TEXT NOT NULL,
+             preview_key TEXT NOT NULL,
+             size INTEGER NOT NULL DEFAULT 0,
+             width INTEGER NOT NULL DEFAULT 0,
+             height INTEGER NOT NULL DEFAULT 0,
+             hash TEXT,
+             hidden INTEGER NOT NULL DEFAULT 0,
+             created_at INTEGER NOT NULL
+           )`
+        ),
+        db.prepare(
+          "CREATE UNIQUE INDEX IF NOT EXISTS share_photos_hash ON share_photos(hash)"
+        ),
+        db.prepare(
+          "CREATE INDEX IF NOT EXISTS share_photos_album ON share_photos(album)"
+        ),
+        db.prepare(
+          "CREATE INDEX IF NOT EXISTS share_photos_created ON share_photos(created_at)"
+        ),
+        db.prepare(
+          `CREATE TABLE IF NOT EXISTS share_settings (
+             id INTEGER PRIMARY KEY CHECK (id = 1),
+             title TEXT NOT NULL DEFAULT '103 · 照片分享',
+             active INTEGER NOT NULL DEFAULT 1,
+             expires_at INTEGER,
+             quota_bytes INTEGER NOT NULL DEFAULT ${DEFAULT_QUOTA},
+             created_at INTEGER NOT NULL
+           )`
+        ),
+      ]);
+      const now = Date.now();
+      await db
+        .prepare(
+          "INSERT OR IGNORE INTO share_settings (id, title, active, expires_at, quota_bytes, created_at) VALUES (1, ?, 1, ?, ?, ?)"
+        )
+        .bind("103 · 照片分享", now + DEFAULT_DAYS * 86400000, DEFAULT_QUOTA, now)
+        .run();
+    })().catch((e) => {
+      schemaPromise = null;
+      throw e;
+    });
+  }
+  return schemaPromise;
+}
+
+export async function getSettings(db) {
+  const row = await db.prepare("SELECT * FROM share_settings WHERE id = 1").first();
+  if (!row) throw new Error("分享设置初始化失败");
+  const now = Date.now();
+  const expired = !row.active || (row.expires_at && now > Number(row.expires_at));
+  return {
+    title: row.title,
+    active: !!row.active,
+    expires_at: row.expires_at == null ? null : Number(row.expires_at),
+    quota_bytes: Number(row.quota_bytes),
+    created_at: Number(row.created_at),
+    expired: !!expired,
+    now,
+  };
+}
+
+export async function photoStats(db) {
+  const r = await db
+    .prepare(
+      "SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS bytes, " +
+        "COALESCE(SUM(CASE WHEN hidden = 1 THEN 1 ELSE 0 END), 0) AS hidden FROM share_photos"
+    )
+    .first();
+  const count = Number((r && r.count) || 0);
+  const bytes = Number((r && r.bytes) || 0);
+  return { count, bytes, hidden: Number((r && r.hidden) || 0) };
+}
+
+/* ---------------------------------------------------------- 图片 key */
+
+export function extOfType(type) {
+  return TYPES[String(type || "").toLowerCase()] || "";
+}
+
+export function keysOf(id, ext) {
+  return {
+    orig: KEY_PREFIX + id + "/orig." + ext,
+    thumb: KEY_PREFIX + id + "/thumb.jpg",
+    preview: KEY_PREFIX + id + "/preview.jpg",
+  };
+}
+
+export function publicPhoto(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    caption: row.caption,
+    album: row.album,
+    size: Number(row.size),
+    width: Number(row.width),
+    height: Number(row.height),
+    created_at: Number(row.created_at),
+    thumb: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=thumb",
+    preview: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=preview",
+    original: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=orig",
+  };
+}
+
+/* B2 配置读一次就缓存：公开页每张缩略图都会走这里，
+   否则每次都要回 D1 读 4 条 settings。配置改了重启 isolate 后生效。 */
+let b2Cache = null;
+
+export async function b2Of(env) {
+  if (b2Cache && b2Cache.ready) return b2Cache;
+  const cfg = await b2Config(env, env.DB);
+  if (cfg && cfg.ready) {
+    b2Cache = cfg;
+    return cfg;
+  }
+  return null;
+}
+
+/* 给管理页返回签名 URL：原图/缩略图/预览图都直传 B2。
+   只签 host，浏览器可以自由带 Content-Type。 */
+export async function signUploads(cfg, keys) {
+  const expires = 3600;
+  return {
+    orig: await s3Presign(cfg, "PUT", keys.orig, expires),
+    thumb: await s3Presign(cfg, "PUT", keys.thumb, expires),
+    preview: await s3Presign(cfg, "PUT", keys.preview, expires),
+  };
+}
+
+export async function objectExists(cfg, key) {
+  try {
+    return await s3Head(cfg, key);
+  } catch (e) {
+    return false;
+  }
+}
+
+/* 管理端中转上传用（B2 桶没配 CORS 时的兜底） */
+export async function relayPut(cfg, key, bytes, contentType) {
+  return s3Put(cfg, key, bytes, contentType);
+}
+
+export async function serveObject(env, key, range, contentType, cacheSeconds) {
+  const cfg = await b2Of(env);
+  if (!cfg) return fail("B2 未配置", 503);
+  const res = await s3Get(cfg, key, range);
+  if (!res.ok) {
+    return new Response("图片不存在", { status: res.status === 404 ? 404 : 502 });
+  }
+  const h = new Headers({
+    "content-type": res.headers.get("content-type") || contentType || "application/octet-stream",
+    "cache-control": "public, max-age=" + (cacheSeconds || 86400) + ", immutable",
+    "x-robots-tag": "noindex, nofollow",
+  });
+  ["content-length", "content-range", "accept-ranges", "etag", "last-modified"].forEach((k) => {
+    const v = res.headers.get(k);
+    if (v) h.set(k, v);
+  });
+  return new Response(res.body, { status: res.status, headers: h });
+}
+
+export async function listB2(cfg, prefix, maxKeys, token) {
+  return s3List(cfg, prefix, maxKeys, token);
+}
+
+export async function deleteB2(cfg, key) {
+  return s3Delete(cfg, key);
+}

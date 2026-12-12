@@ -258,6 +258,12 @@ export async function s3Delete(cfg, key) {
   return true;
 }
 
+/* 只问对象在不在:HEAD 不读 body,比 GET 轻得多 */
+export async function s3Head(cfg, key) {
+  const res = await s3Request(cfg, { method: "HEAD", key });
+  return res.ok;
+}
+
 /* 测试连接:列 1 个对象。能过就说明 SigV4 签名、桶名、Endpoint 全都对 */
 export async function s3Probe(cfg) {
   const res = await s3Request(cfg, {

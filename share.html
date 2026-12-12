@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#070b14">
+  <title>照片分享 · 103班</title>
+  <script>
+    // 跟随站点主题与皮肤，避免从主页跳过来时突然变回默认金色
+    try {
+      if (localStorage.getItem("class103-theme") === "light") document.documentElement.dataset.theme = "light";
+      var sk = localStorage.getItem("class103-skin");
+      if (sk && sk !== "classic") document.documentElement.dataset.skin = sk;
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://font.sec.miui.com" crossorigin>
+  <link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap"></noscript>
+  <link rel="stylesheet" href="assets/css/base.css">
+  <link rel="stylesheet" href="assets/css/share.css?v=20261212">
+</head>
+<body class="share-page">
+  <header class="share-top">
+    <div class="share-top-in">
+      <a class="share-brand" href="/" aria-label="回到 103 首页">
+        <span class="share-logo">103</span>
+        <span class="share-brand-text">照片分享</span>
+      </a>
+      <span class="share-top-tag" id="top-count">—</span>
+      <div class="share-top-actions">
+        <button class="btn ghost sm" id="copy-link" type="button">复制链接</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="share-main">
+    <section class="share-hero">
+      <p class="share-kicker">CLASS 103 · PHOTO SHARE</p>
+      <h1 id="share-title">照片分享</h1>
+      <p class="share-sub" id="share-sub">正在读取…</p>
+    </section>
+
+    <section class="share-closed" id="closed" hidden>
+      <div class="closed-card">
+        <span class="closed-dot"></span>
+        <h2>本次分享已结束</h2>
+        <p id="closed-sub">照片已停止对外展示。</p>
+      </div>
+    </section>
+
+    <section class="share-gallery" id="gallery" hidden>
+      <div class="share-toolbar">
+        <div class="share-chips" id="albums"></div>
+        <div class="share-tools">
+          <input class="share-search" id="search" type="search" placeholder="搜索照片 / 相册…" autocomplete="off">
+          <select class="share-sort" id="sort" aria-label="排序">
+            <option value="new">最新优先</option>
+            <option value="old">最早优先</option>
+            <option value="name">按名称</option>
+          </select>
+        </div>
+      </div>
+      <div class="share-grid" id="grid"></div>
+      <p class="share-empty" id="empty" hidden>没有找到照片</p>
+    </section>
+
+    <section class="share-loading" id="loading">
+      <div class="sk"></div><div class="sk"></div><div class="sk"></div>
+      <div class="sk"></div><div class="sk"></div><div class="sk"></div>
+      <div class="sk"></div><div class="sk"></div>
+    </section>
+  </main>
+
+  <footer class="share-foot">仅用于班级内部分享 · 请勿外传</footer>
+
+  <div class="lb" id="lightbox" role="dialog" aria-modal="true" aria-label="照片查看" hidden>
+    <button class="lb-btn lb-close" id="lb-close" type="button" aria-label="关闭">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg>
+    </button>
+    <button class="lb-btn lb-prev" id="lb-prev" type="button" aria-label="上一张">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <button class="lb-btn lb-next" id="lb-next" type="button" aria-label="下一张">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <div class="lb-stage">
+      <img class="lb-img" id="lb-img" alt="">
+      <div class="lb-bar">
+        <div class="lb-text">
+          <p class="lb-name" id="lb-name"></p>
+          <p class="lb-meta" id="lb-meta"></p>
+        </div>
+        <a class="btn pri sm" id="lb-dl" href="#" rel="noopener">下载原图</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/js/share.js?v=20261212"></script>
+</body>
+</html>
