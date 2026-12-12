@@ -9,11 +9,11 @@
    这个文件以 _ 开头，Pages Functions 不会把它当成路由。
    ============================================================ */
 
-import { b2Config, s3Get, s3Put, s3Delete, s3List, s3Presign, s3Head } from "../_b2.js";
+import { b2Config, s3Get, s3Put, s3Delete, s3List, s3Presign, s3Head, s3Usage } from "../_b2.js";
 
 export const COOKIE = "c103_share";
 export const SESSION_MAX = 86400; // 24 小时
-export const DEFAULT_QUOTA = 20 * 1024 * 1024 * 1024; // 20 GiB（几百张 20-30MB 的照片够放）
+export const DEFAULT_QUOTA = 10 * 1024 * 1024 * 1024; // 10 GiB = B2 免费额度
 export const MAX_ORIG = 40 * 1024 * 1024; // 单张原图上限 40MB
 export const DEFAULT_DAYS = 30; // 默认开放 30 天
 export const KEY_PREFIX = "share/";
@@ -211,6 +211,11 @@ export function ensureSchema(db) {
         )
         .bind("103 · 照片分享", now + DEFAULT_DAYS * 86400000, DEFAULT_QUOTA, now)
         .run();
+      // 首次上线时默认额度误写成 20GiB，而 B2 免费额度只有 10GB，这里把旧默认值纠正掉
+      await db
+        .prepare("UPDATE share_settings SET quota_bytes = ? WHERE id = 1 AND quota_bytes = ?")
+        .bind(DEFAULT_QUOTA, 20 * 1024 * 1024 * 1024)
+        .run();
     })().catch((e) => {
       schemaPromise = null;
       throw e;
@@ -289,6 +294,42 @@ export async function b2Of(env) {
     return cfg;
   }
   return null;
+}
+
+/* B2 桶的真实占用。整桶列一遍要 1~10 次子请求，所以缓存 5 分钟：
+   - total：桶里所有对象的字节数（故事图片/视频、安装包、本分享都算）
+   - other：除本分享原图以外的部分，用 total 减去抓取时的分享占用
+   分享原图是实时值，other 是快照值，两者相加就是当前整桶估算 */
+let usageCache = null;
+const USAGE_TTL = 5 * 60 * 1000;
+
+export async function bucketUsage(cfg, shareBytes) {
+  const now = Date.now();
+  if (usageCache && now - usageCache.at < USAGE_TTL) return usageCache;
+  try {
+    const u = await s3Usage(cfg);
+    const total = Number(u.bytes || 0);
+    usageCache = {
+      ok: true,
+      at: now,
+      total,
+      objects: Number(u.objects || 0),
+      truncated: !!u.truncated,
+      other: Math.max(0, total - Number(shareBytes || 0)),
+    };
+  } catch (e) {
+    // 列桶失败不能挡住上传：退回只按分享自身占用算
+    usageCache = {
+      ok: false,
+      at: now,
+      total: null,
+      objects: 0,
+      truncated: false,
+      other: 0,
+      error: e && e.message ? e.message : "列桶失败",
+    };
+  }
+  return usageCache;
 }
 
 /* 给管理页返回签名 URL：原图/缩略图/预览图都直传 B2。

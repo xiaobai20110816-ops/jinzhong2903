@@ -19,6 +19,7 @@ import {
   cookieSet,
   cookieClear,
   b2Of,
+  bucketUsage,
   extOfType,
   keysOf,
   signUploads,
@@ -38,12 +39,14 @@ const HASH_RE = /^[a-f0-9]{64}$/i;
 const UPLOAD_KEY_RE =
   /^share\/[a-f0-9]{16,64}\/(orig\.(jpg|png|webp)|thumb\.jpg|preview\.jpg)$/i;
 
-function quotaInfo(settings, stats) {
-  const used = Number(stats.bytes || 0);
+function quotaInfo(settings, stats, otherBytes) {
+  const share = Number(stats.bytes || 0);
+  const other = Math.max(0, Number(otherBytes || 0));
+  const used = share + other;
   const quota = Number(settings.quota_bytes || DEFAULT_QUOTA);
   const left = Math.max(0, quota - used);
   const percent = quota > 0 ? Math.min(100, Math.round((used / quota) * 1000) / 10) : 0;
-  return { used, quota, left, percent };
+  return { share, other, used, quota, left, percent };
 }
 
 function adminPhoto(row) {
@@ -93,13 +96,15 @@ async function handle(request, env, body) {
     const settings = await getSettings(env.DB);
     const stats = await photoStats(env.DB);
     const cfg = await b2Of(env);
+    const bucket = cfg ? await bucketUsage(cfg, stats.bytes) : null;
     return json({
       ok: true,
       authed: true,
       mode: a.mode,
       settings,
       stats,
-      quota: quotaInfo(settings, stats),
+      bucket,
+      quota: quotaInfo(settings, stats, bucket && bucket.other),
       b2Ready: !!cfg,
     });
   }
@@ -108,6 +113,7 @@ async function handle(request, env, body) {
     const settings = await getSettings(env.DB);
     const stats = await photoStats(env.DB);
     const cfg = await b2Of(env);
+    const bucket = cfg ? await bucketUsage(cfg, stats.bytes) : null;
     const { results } = await env.DB.prepare(
       "SELECT * FROM share_photos ORDER BY created_at DESC"
     ).all();
@@ -115,7 +121,8 @@ async function handle(request, env, body) {
       ok: true,
       settings,
       stats,
-      quota: quotaInfo(settings, stats),
+      bucket,
+      quota: quotaInfo(settings, stats, bucket && bucket.other),
       b2Ready: !!cfg,
       photos: (results || []).map(adminPhoto),
     });
@@ -136,14 +143,19 @@ async function handle(request, env, body) {
 
     const settings = await getSettings(env.DB);
     const stats = await photoStats(env.DB);
-    const q = quotaInfo(settings, stats);
+    const bucket = await bucketUsage(cfg, stats.bytes);
+    const q = quotaInfo(settings, stats, bucket.other);
     if (q.used + size > q.quota) {
       return fail(
-        "存储余额不足：还需要 " +
+        "B2 余额不足：这一张 " +
           fmtBytes(size) +
-          "，剩余 " +
+          "，整桶剩余 " +
           fmtBytes(q.left) +
-          "。可在设置里提高上限或删掉旧照片",
+          "（额度 " +
+          fmtBytes(q.quota) +
+          "，桶里其他内容 " +
+          fmtBytes(q.other) +
+          "）。可删旧照片或在设置里提高额度",
         413
       );
     }
@@ -369,6 +381,9 @@ async function handle(request, env, body) {
   if (action === "settings") {
     const cur = await getSettings(env.DB);
     const stats = await photoStats(env.DB);
+    const cfg = await b2Of(env);
+    const bucket = cfg ? await bucketUsage(cfg, stats.bytes) : null;
+    const usedTotal = stats.bytes + Number((bucket && bucket.other) || 0);
 
     const title = body.title === undefined ? cur.title : str(body.title, 60).trim() || cur.title;
     const active = body.active === undefined ? (cur.active ? 1 : 0) : body.active ? 1 : 0;
@@ -382,12 +397,9 @@ async function handle(request, env, body) {
       }
     }
     let quota = body.quota_bytes === undefined ? cur.quota_bytes : Number(body.quota_bytes);
-    if (!Number.isFinite(quota) || quota < 0) return fail("容量上限格式不对");
-    if (quota > 0 && quota < stats.bytes) {
-      return fail(
-        "容量上限不能小于已用空间（" + fmtBytes(stats.bytes) + "）",
-        400
-      );
+    if (!Number.isFinite(quota) || quota < 0) return fail("额度格式不对");
+    if (quota > 0 && quota < usedTotal) {
+      return fail("额度不能小于整桶已用空间（" + fmtBytes(usedTotal) + "）", 400);
     }
 
     await env.DB.prepare(
@@ -397,7 +409,13 @@ async function handle(request, env, body) {
       .run();
 
     const settings = await getSettings(env.DB);
-    return json({ ok: true, settings, stats, quota: quotaInfo(settings, stats) });
+    return json({
+      ok: true,
+      settings,
+      stats,
+      bucket,
+      quota: quotaInfo(settings, stats, bucket && bucket.other),
+    });
   }
 
   return fail("未知 action：" + (action || "(空)"), 400);

@@ -16,6 +16,7 @@
     settings: null,
     stats: null,
     quota: null,
+    bucket: null,
     photos: [],
     queue: [],
     selected: new Set(),
@@ -179,10 +180,12 @@
     if (j.settings) state.settings = j.settings;
     if (j.stats) state.stats = j.stats;
     if (j.quota) state.quota = j.quota;
+    if (j.bucket !== undefined) state.bucket = j.bucket;
     if (typeof j.b2Ready === "boolean") state.b2Ready = j.b2Ready;
 
-    const q = state.quota || { used: 0, quota: 0, left: 0, percent: 0 };
+    const q = state.quota || { share: 0, other: 0, used: 0, quota: 0, left: 0, percent: 0 };
     const s = state.stats || { count: 0, hidden: 0 };
+    const bk = state.bucket;
 
     el.used.textContent = fmtBytes(q.used);
     el.left.textContent = fmtBytes(q.left);
@@ -192,10 +195,17 @@
       : "长期";
     el.bar.style.width = Math.min(100, Number(q.percent) || 0) + "%";
     el.modeHint.textContent = state.b2Ready ? "B2 已连接" : "B2 未连接";
-    el.statsHint.textContent =
-      "配额 " + fmtBytes(q.quota) +
+
+    let hint =
+      "B2 额度 " + fmtBytes(q.quota) +
       " · 已用 " + (Number(q.percent) || 0) + "%" +
-      " · 隐藏 " + (s.hidden || 0) + " 张（按原图统计）";
+      " · 照片 " + fmtBytes(q.share || 0);
+    if (!bk) hint += " · 桶内其他占用未统计";
+    else if (!bk.ok) hint += " · 列桶失败，暂只算照片";
+    else hint += " · 其他占用 " + fmtBytes(q.other || 0) + "（含缩略图/预览图）";
+    hint += " · 隐藏 " + (s.hidden || 0) + " 张";
+    if (bk && bk.ok && bk.truncated) hint += "（对象超 1 万个，只统计了前 1 万个）";
+    el.statsHint.textContent = hint;
   }
 
   function fillSettings(s) {
