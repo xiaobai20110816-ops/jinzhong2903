@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap"></noscript>
   <link rel="stylesheet" href="assets/css/base.css">
-  <link rel="stylesheet" href="assets/css/share.css?v=20261212">
+  <link rel="stylesheet" href="assets/css/share.css?v=20261212c">
 </head>
 <body class="share-page">
   <header class="share-top">
@@ -91,11 +91,17 @@
           <p class="lb-name" id="lb-name"></p>
           <p class="lb-meta" id="lb-meta"></p>
         </div>
-        <a class="btn pri sm" id="lb-dl" href="#" rel="noopener">下载原图</a>
+        <div class="lb-actions">
+          <div class="lb-q" id="lb-q" role="group" aria-label="查看画质">
+            <button type="button" data-q="preview" class="active">预览</button>
+            <button type="button" data-q="orig">原图</button>
+          </div>
+          <a class="btn pri sm" id="lb-dl" href="#" rel="noopener">下载原图</a>
+        </div>
       </div>
     </div>
   </div>
 
-  <script src="assets/js/share.js?v=20261212"></script>
+  <script src="assets/js/share.js?v=20261212c"></script>
 </body>
 </html>

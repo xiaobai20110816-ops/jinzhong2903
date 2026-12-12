@@ -1,9 +1,10 @@
 /* ============================================================
    照片分享 · 图片读取
-   GET /api/share/file?id=<照片id>&v=thumb|preview|orig[&a=1]
+   GET /api/share/file?id=<照片id>&v=thumb|preview|orig[&a=1][&dl=1]
 
    - thumb / preview：由 Function 代理 B2，带长缓存（文件小，可被边缘缓存）
-   - orig：302 到 B2 签名地址，不经过 Function，支持断点续传
+   - orig：302 到 B2 签名地址，浏览器直接看原图
+   - orig&dl=1：Function 流式转发并带 Content-Disposition，强制下载原图
    - a=1：管理端读隐藏照片，需要登录
    ============================================================ */
 
@@ -13,6 +14,7 @@ import {
   authed,
   b2Of,
   serveObject,
+  attachmentHeader,
   fail,
 } from "./_lib.js";
 import { s3Presign } from "../_b2.js";
@@ -53,8 +55,19 @@ export async function onRequestGet({ request, env }) {
   if (!cfg) return fail("B2 未配置", 503);
 
   if (variant === "orig") {
-    const key = row.orig_key;
-    const location = await s3Presign(cfg, "GET", key, 3600, row.name || "photo");
+    // 下载：Function 流式转发，自己写 Content-Disposition，中文文件名也能保住
+    if (url.searchParams.get("dl") === "1") {
+      return serveObject(
+        env,
+        row.orig_key,
+        request.headers.get("range"),
+        "application/octet-stream",
+        0,
+        attachmentHeader(row.name)
+      );
+    }
+    // 查看原图：直接 302 到 B2 签名地址，不经过 Function
+    const location = await s3Presign(cfg, "GET", row.orig_key, 3600);
     return new Response(null, {
       status: 302,
       headers: {

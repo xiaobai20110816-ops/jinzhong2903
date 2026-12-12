@@ -279,7 +279,21 @@ export function publicPhoto(row) {
     thumb: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=thumb",
     preview: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=preview",
     original: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=orig",
+    // 下载走 Function 流式转发，自己写 Content-Disposition，不依赖 B2 的响应头覆盖
+    download: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=orig&dl=1",
   };
+}
+
+/* 下载时的文件名：ASCII 兜底 + RFC 5987 中文名，浏览器会优先用 filename* */
+export function attachmentHeader(name) {
+  const clean = String(name || "photo").replace(/["\\\r\n]/g, "").trim() || "photo";
+  const ascii = clean.replace(/[^\x20-\x7e]/g, "_");
+  return (
+    'attachment; filename="' +
+    ascii +
+    "\"; filename*=UTF-8''" +
+    encodeURIComponent(clean)
+  );
 }
 
 /* B2 配置读一次就缓存：公开页每张缩略图都会走这里，
@@ -356,7 +370,7 @@ export async function relayPut(cfg, key, bytes, contentType) {
   return s3Put(cfg, key, bytes, contentType);
 }
 
-export async function serveObject(env, key, range, contentType, cacheSeconds) {
+export async function serveObject(env, key, range, contentType, cacheSeconds, disposition) {
   const cfg = await b2Of(env);
   if (!cfg) return fail("B2 未配置", 503);
   const res = await s3Get(cfg, key, range);
@@ -365,9 +379,13 @@ export async function serveObject(env, key, range, contentType, cacheSeconds) {
   }
   const h = new Headers({
     "content-type": res.headers.get("content-type") || contentType || "application/octet-stream",
-    "cache-control": "public, max-age=" + (cacheSeconds || 86400) + ", immutable",
+    "cache-control":
+      cacheSeconds === 0
+        ? "no-store"
+        : "public, max-age=" + (cacheSeconds || 86400) + ", immutable",
     "x-robots-tag": "noindex, nofollow",
   });
+  if (disposition) h.set("content-disposition", disposition);
   ["content-length", "content-range", "accept-ranges", "etag", "last-modified"].forEach((k) => {
     const v = res.headers.get(k);
     if (v) h.set(k, v);

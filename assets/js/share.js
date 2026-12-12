@@ -14,6 +14,7 @@
     filter: "",
     q: "",
     sort: "new",
+    quality: "preview",
     idx: -1,
   };
 
@@ -38,6 +39,7 @@
     lbPrev: $("#lb-prev"),
     lbNext: $("#lb-next"),
     lbClose: $("#lb-close"),
+    lbQ: $("#lb-q"),
     copy: $("#copy-link"),
   };
 
@@ -173,9 +175,11 @@
   function renderGrid() {
     const frag = document.createDocumentFragment();
     state.list.forEach((p, i) => {
-      const card = document.createElement("button");
-      card.type = "button";
+      const card = document.createElement("div");
       card.className = "ph-card";
+      card.setAttribute("role", "button");
+      card.tabIndex = 0;
+      card.setAttribute("aria-label", (p.caption || p.name || "照片") + "，查看大图");
       card.style.setProperty(
         "--ar",
         p.width > 0 && p.height > 0 ? p.width + " / " + p.height : "4 / 3"
@@ -194,8 +198,25 @@
       cap.className = "ph-cap";
       cap.textContent = p.caption || p.name || "";
 
-      card.append(img, cap);
+      // 卡片上的快捷下载：直接拿原图，不打开大图
+      const dl = document.createElement("a");
+      dl.className = "ph-dl";
+      dl.href = p.download;
+      dl.download = p.name || "photo";
+      dl.title = "下载原图";
+      dl.setAttribute("aria-label", "下载原图 " + (p.caption || p.name || ""));
+      dl.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>';
+      dl.addEventListener("click", (e) => e.stopPropagation());
+
+      card.append(img, cap, dl);
       card.addEventListener("click", () => openAt(i));
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openAt(i);
+        }
+      });
       frag.append(card);
     });
 
@@ -217,7 +238,6 @@
     requestAnimationFrame(() => el.lb.classList.add("open"));
     document.body.style.overflow = "hidden";
 
-    el.lbImg.src = p.preview;
     el.lbImg.alt = p.caption || p.name || "照片";
     el.lbName.textContent = p.caption || p.name || "未命名";
     const bits = [];
@@ -225,13 +245,29 @@
     bits.push(fmtBytes(p.size));
     if (p.width && p.height) bits.push(p.width + "×" + p.height);
     el.lbMeta.textContent = bits.join(" · ");
-    el.lbDl.href = p.original;
+    el.lbDl.href = p.download;
     el.lbDl.setAttribute("download", p.name || "photo");
+    el.lbDl.textContent = "下载原图 · " + fmtBytes(p.size);
+    applyQuality();
 
     const prev = state.list[i - 1];
     const next = state.list[i + 1];
     if (prev) new Image().src = prev.preview;
     if (next) new Image().src = next.preview;
+  }
+
+  /* 预览图（1600px，快）/ 原图（几十 MB，看细节）二选一 */
+  function applyQuality() {
+    const p = state.list[state.idx];
+    if (!p) return;
+    const orig = state.quality === "orig";
+    el.lbImg.classList.toggle("is-loading", orig);
+    el.lbImg.src = orig ? p.original : p.preview;
+    if (el.lbQ) {
+      el.lbQ.querySelectorAll("button[data-q]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.q === state.quality);
+      });
+    }
   }
 
   function step(d) {
@@ -272,6 +308,24 @@
   el.lbPrev.addEventListener("click", () => step(-1));
   el.lbNext.addEventListener("click", () => step(1));
   el.lbClose.addEventListener("click", closeLb);
+
+  if (el.lbQ) {
+    el.lbQ.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-q]");
+      if (!b) return;
+      state.quality = b.dataset.q;
+      applyQuality();
+    });
+  }
+  el.lbImg.addEventListener("load", () => el.lbImg.classList.remove("is-loading"));
+  el.lbImg.addEventListener("error", () => {
+    el.lbImg.classList.remove("is-loading");
+    // 原图太大或取不到时自动退回预览，不让灯箱空白
+    if (state.quality === "orig") {
+      state.quality = "preview";
+      applyQuality();
+    }
+  });
   el.lb.addEventListener("click", (e) => {
     if (e.target === el.lb) closeLb();
   });

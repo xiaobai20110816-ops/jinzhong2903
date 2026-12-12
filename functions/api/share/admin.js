@@ -57,6 +57,7 @@ function adminPhoto(row) {
     thumb: p.thumb + "&a=1",
     preview: p.preview + "&a=1",
     original: p.original + "&a=1",
+    download: p.download + "&a=1",
   };
 }
 

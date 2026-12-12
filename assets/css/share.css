@@ -245,6 +245,40 @@
   transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .ph-card:hover img { transform: scale(1.035); }
+
+/* 卡片右上角的原图下载：桌面悬停出现，触屏常驻 */
+.ph-dl {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(6, 10, 18, 0.62);
+  color: #fff;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 0.2s ease, transform 0.2s ease, background-color 0.2s ease,
+    color 0.2s ease;
+}
+.ph-card:hover .ph-dl,
+.ph-card:focus-within .ph-dl {
+  opacity: 1;
+  transform: none;
+}
+.ph-dl:hover {
+  background: var(--gold);
+  border-color: transparent;
+  color: #17110a;
+}
+.ph-dl svg { width: 17px; height: 17px; }
+@media (hover: none) {
+  .ph-dl { opacity: 1; transform: none; }
+}
 .ph-card::after {
   content: "";
   position: absolute;
@@ -343,7 +377,9 @@
   border-radius: 6px;
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
   background: #05080e;
+  transition: opacity 0.2s ease;
 }
+.lb-img.is-loading { opacity: 0.35; }
 .lb-bar {
   width: 100%;
   max-width: 760px;
@@ -352,6 +388,34 @@
   justify-content: space-between;
   gap: 18px;
   color: #c9d2e2;
+}
+.lb-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.lb-q {
+  display: flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.lb-q button {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #9aa6bb;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lb-q button.active {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
 }
 .lb-name { margin: 0 0 3px; font-size: 0.86rem; font-weight: 600; }
 .lb-meta { margin: 0; font-size: 0.7rem; color: #7f8ba0; letter-spacing: 0.04em; }
@@ -653,6 +717,8 @@
   .lb-next { right: 8px; }
   .lb-close { top: 10px; right: 10px; }
   .lb-img { max-height: 70vh; }
+  .lb-bar { flex-wrap: wrap; gap: 10px; }
+  .lb-actions { width: 100%; justify-content: space-between; }
   .admin-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 }
 @media (max-width: 460px) {
