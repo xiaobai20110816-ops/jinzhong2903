@@ -119,13 +119,7 @@
     .member .i-real { margin-top: 8px; width: 100%; max-width: 420px; display: block; }
     .member .m-ver { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
-    /* 用户组(仅服主):新建 / 删除空组 / 勾选批量移动 */
-    .ug-sep {
-      margin-top: 26px;
-      padding-top: 20px;
-      border-top: 1px solid var(--line);
-    }
-    .ug-sep[hidden] { display: none; }
+    /* 用户组(仅服主):工具条 + 树形展开 + 勾选批量移动 */
     .ug-tools,
     .ug-move {
       display: flex;
@@ -134,6 +128,7 @@
       flex-wrap: wrap;
       margin-bottom: 12px;
     }
+    .ug-tools[hidden] { display: none; }
     .ug-tools input[type="text"],
     .ug-tools select,
     .ug-move select {
@@ -153,27 +148,54 @@
       background: var(--gold-soft);
     }
     .ug-move[hidden] { display: none; }
+    .ug-tip {
+      display: block;
+      margin-top: 14px;
+      font-size: 0.76rem;
+      line-height: 1.8;
+      color: var(--faint);
+    }
+    /* 一个组一个框,子组缩进挂在父组里面 */
     .ug-g {
       border: 1px solid var(--line);
-      border-radius: 12px;
+      border-radius: 14px;
       padding: 10px 12px;
-      margin-bottom: 8px;
     }
     .ug-g-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .ug-g-head b { font-family: var(--font-display); letter-spacing: 1px; }
     .ug-g-head .ug-n { font-size: 0.74rem; color: var(--muted); }
     .ug-g-head .ug-sp { margin-left: auto; }
-    .ug-members { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 8px; }
-    .ug-m {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 0.8rem;
-      color: var(--muted);
+    .ug-toggle {
+      font-family: var(--font-body);
+      font-size: 0.76rem;
+      line-height: 1;
+      color: var(--gold);
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 2px 4px;
+    }
+    .ug-body { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+    .ug-body > .ug-g { margin-left: 14px; }
+    /* 组头里的「删除」:和成员行里的删除同款低调红 */
+    .ug-g-head .m-del {
+      font-family: var(--font-body);
+      font-size: 0.76rem;
+      color: #ff9b9b;
+      background: transparent;
+      border: 1px solid rgba(255, 100, 100, 0.4);
+      border-radius: 10px;
+      padding: 5px 10px;
       cursor: pointer;
     }
-    .ug-m input { accent-color: var(--gold); }
-    .ug-empty { font-size: 0.78rem; color: var(--muted); }
+    .ug-g-head .m-del:hover {
+      background: rgba(255, 80, 80, 0.14);
+      border-color: rgba(255, 100, 100, 0.72);
+    }
+    .ug-g-head .m-del:disabled { opacity: 0.45; cursor: default; }
+    /* 批量勾选:每行最前面的小方框 */
+    .m-pick { flex: none; display: inline-flex; align-items: center; }
+    .m-pick input { width: 16px; height: 16px; cursor: pointer; accent-color: var(--gold); }
     .panel-head { margin-bottom: 18px; }
     .panel-head h2 {
       font-family: var(--font-display);
@@ -877,7 +899,7 @@
           <div class="glass panel" id="panel-members" hidden>
             <div class="panel-head">
               <h2>成员</h2>
-              <p>一页搞定实名和权限。填上真名点「审核通过」，TA 才会出现在学生风采里并带上蓝色小勾；真名只有服主、管理员和已实名的同学看得到。只有服主能改角色、改名、重置密码、封禁和删除账号；管理员能填真名、审核实名、设置官方认证。封禁后 TA 立刻掉线、登不进来，账号和留言都还在，随时可以解封。用户的组归属在页面最下面的「用户组」里批量调整。</p>
+              <p>一页搞定实名、权限和用户组。成员按用户组展开显示：同一个人属于几个组（比如既是管理员又在「班委」里），就会在几个组里各出现一次，改哪一行都一样。填上真名点「审核通过」，TA 才会出现在学生风采里并带上蓝色小勾；真名只有服主、管理员和已实名的同学看得到。只有服主能改角色、改名、重置密码、封禁、删除账号和管理用户组；管理员能填真名、审核实名、设置官方认证。勾选成员后可以把 TA 们一次性移动到别的组。</p>
             </div>
             <div class="mem-tools">
               <input id="mem-search" type="search" placeholder="搜账号 / 真实姓名" autocomplete="off">
@@ -888,29 +910,27 @@
                 <button class="mem-f" type="button" data-filter="banned">已封禁</button>
               </div>
             </div>
+
+            <!-- 用户组工具条(仅服主):新建组 / 展开全部 / 批量移动 -->
+            <div class="ug-tools" data-owner-only>
+              <input id="ug-name" type="text" maxlength="20" placeholder="新用户组名称，如：班委">
+              <select id="ug-parent"><option value="">作为顶级组</option></select>
+              <button class="btn ghost" type="button" id="ug-create">＋ 新建用户组</button>
+              <button class="btn ghost" type="button" id="ug-expand">展开全部</button>
+            </div>
+            <div class="ug-move" id="ug-movebar" hidden>
+              <span id="ug-picked">已选 0 人</span>
+              <select id="ug-target"><option value="">移动到…</option></select>
+              <button class="btn" type="button" id="ug-move">移动过去</button>
+              <button class="btn ghost" type="button" id="ug-clear">清空选择</button>
+            </div>
+
             <div class="rows" id="mem-list"></div>
             <p class="msg" id="mem-msg"></p>
-
-            <!-- ========== 用户组(仅服主):新建 / 删除空组 / 组间批量移动 ========== -->
-            <div class="ug-sep" data-owner-only>
-              <div class="panel-head">
-                <h2>用户组</h2>
-                <p>组可以嵌套：把一个组建在另一个组下面，它就是那个组的子组。同一个人不会同时待在两个并列的组里 —— 批量移动时，勾中的人整体搬到目标组，原来那些并列的组自动退出。服主和管理员的身份不会被移走：移动他们时，会在目标组里自动建一个「服主 / 管理员」子组，人放进那个子组，目标组本身的层级不动。想把某人移出所有组，目标选「普通成员」就行。只有空组（组里没人、下面也没子组）才能删。</p>
-              </div>
-              <div class="ug-tools">
-                <input id="ug-name" type="text" maxlength="20" placeholder="新用户组名称，如：班委">
-                <select id="ug-parent"><option value="">作为顶级组</option></select>
-                <button class="btn ghost" type="button" id="ug-create">＋ 新建用户组</button>
-              </div>
-              <div class="ug-move" id="ug-movebar" hidden>
-                <span id="ug-picked">已选 0 人</span>
-                <select id="ug-target"><option value="">移动到…</option></select>
-                <button class="btn" type="button" id="ug-move">移动过去</button>
-                <button class="btn ghost" type="button" id="ug-clear">清空选择</button>
-              </div>
-              <div id="ug-list"><p class="msg">正在读取…</p></div>
-              <p class="msg" id="ug-msg"></p>
-            </div>
+            <p class="msg" id="ug-msg"></p>
+            <p class="tip ug-tip" data-owner-only>
+              组可以嵌套：把一个组建在另一个组下面，它就是那个组的子组。同一个人不会同时待在两个并列的组里 —— 批量移动时，勾中的人整体搬到目标组，原来那些并列的组自动退出。服主和管理员的身份不会被移走：移动他们时，会在目标组里自动建一个「服主 / 管理员」子组，人放进那个子组，目标组本身的层级不动。想把某人移出所有组，目标选「普通成员」。只有空组（组里没人、下面也没子组）才能删。
+            </p>
           </div>
 
           <!-- ========== 内容审核 ========== -->
@@ -1382,7 +1402,7 @@
         if (!simple) {
           const tag = document.createElement("span");
           tag.className = "badge-pill role-member";
-          tag.textContent = roles.join(" / ");
+          tag.textContent = roles.map((r) => ugLabel(r)).join(" / ");
           tag.title = "这个账号在用户组里，去下面的「用户组」改归属";
           return tag;
         }
@@ -1579,7 +1599,14 @@
           ? `<img src="${esc(img(u.avatar))}" alt="">`
           : esc(String(u.name || "?").slice(0, 1));
         const banTag = u.banned ? `<span class="badge-ban">已封禁</span>` : "";
+        // 服主这一侧才能批量勾选(组管理只有服主有)
+        const pick = meIsOwner
+          ? `<label class="m-pick" title="勾选后可批量移动到别的用户组"><input type="checkbox" data-uid="${u.id}"${
+              ugPicked.has(u.id) ? " checked" : ""
+            }></label>`
+          : "";
         el.innerHTML = `
+          ${pick}
           <span class="m-face">${face}</span>
           <div class="m-info">
             <div class="m-line">
@@ -1648,14 +1675,46 @@
 
         box.innerHTML = "";
         const list = memUsers.filter(memMatch);
-        if (!list.length) {
-          box.innerHTML =
-            '<p class="msg">' +
-            (memFilter === "all" && !memQuery ? "还没有成员。" : "没有符合条件的成员。") +
-            "</p>";
+        // 管理员没有组管理权限,保持平铺列表;服主按用户组展开(组没拉到时也退回平铺)
+        if (!meIsOwner || !ugGroups.length) {
+          if (!list.length) {
+            box.innerHTML =
+              '<p class="msg">' +
+              (memFilter === "all" && !memQuery ? "还没有成员。" : "没有符合条件的成员。") +
+              "</p>";
+          } else {
+            list.forEach((u) => box.appendChild(memberRow(u)));
+          }
+          ugFillSelects();
+          ugSyncMove();
           return;
         }
-        list.forEach((u) => box.appendChild(memberRow(u)));
+        const roots = ugGroups.filter((g) => !ugGroups.some((p) => p.name === g.parent));
+        roots.forEach((g) => {
+          const el = ugSection(g, list);
+          if (el) box.appendChild(el);
+        });
+        // 一个组都没匹配上的成员(角色数据坏了 / 空 role)也别藏起来
+        const named = new Set(ugGroups.map((g) => g.name));
+        const stray = list.filter((u) => !userRoles(u).some((r) => named.has(r)));
+        if (stray.length) {
+          const el = document.createElement("div");
+          el.className = "ug-g";
+          el.innerHTML = `<div class="ug-g-head">
+              <b>未分组</b>
+              <span class="ug-n">${stray.length} 人</span>
+            </div>`;
+          const body = document.createElement("div");
+          body.className = "ug-body";
+          stray.forEach((u) => body.appendChild(memberRow(u)));
+          el.appendChild(body);
+          box.appendChild(el);
+        }
+        if (!box.children.length) {
+          box.innerHTML = '<p class="msg">没有符合条件的成员。</p>';
+        }
+        ugFillSelects();
+        ugSyncMove();
       }
 
       async function renderMembers(okMsg) {
@@ -1674,6 +1733,12 @@
               (a.verified ? 1 : 0) - (b.verified ? 1 : 0) ||
               a.id - b.id
           );
+          // 服主还要组结构,才能把成员按组摊开
+          if (meIsOwner) {
+            const gres = await fetch(API + "/user-groups", { credentials: "same-origin" });
+            const g = await gres.json().catch(() => ({}));
+            if (gres.ok && g.ok) ugGroups = g.groups || [];
+          }
           paintMembers();
           if (okMsg) say("mem-msg", okMsg, "ok");
         } catch (err) {
@@ -1697,10 +1762,11 @@
       /* ============ 用户组(仅服主) ============ */
       let ugGroups = [];
       let ugPicked = new Set();
+      let ugOpen = new Set(["member"]); // 默认把「普通成员」摊开
 
       /* 自动子组的名字形如「班委/服主」,界面上只显示最后一段;
          三个内置组换成中文名 */
-      const UG_BUILTIN_LABEL = { owner: "服主", admin: "管理员", ai: "AI 助手" };
+      const UG_BUILTIN_LABEL = { owner: "服主", admin: "管理员", ai: "AI 助手", member: "普通成员" };
       const ugLabel = (name) => {
         const s = String(name || "");
         if (UG_BUILTIN_LABEL[s]) return UG_BUILTIN_LABEL[s];
@@ -1709,11 +1775,8 @@
       };
 
       /* 组里有哪些人:直接看成员列表里每个人的 roles */
-      function ugMembersOf(name) {
-        return memUsers.filter((u) => {
-          const roles = Array.isArray(u.roles) && u.roles.length ? u.roles : [u.role];
-          return roles.indexOf(name) !== -1;
-        });
+      function userRoles(u) {
+        return Array.isArray(u.roles) && u.roles.length ? u.roles : [u.role];
       }
 
       /* 把组按「顶级 → 子 → 孙」摊平,给下拉框用 */
@@ -1753,7 +1816,7 @@
         if (targetSel) {
           const keep = targetSel.value;
           targetSel.innerHTML = '<option value="">移动到…</option>' +
-            '<option value="member">普通成员（不属于任何用户组）</option>' +
+            '<option value="member">普通成员（移出所有用户组）</option>' +
             flat.map((x) => `<option value="${esc(x.g.name)}">${"　".repeat(x.depth)}${esc(ugLabel(x.g.name))}</option>`).join("");
           targetSel.value = keep;
           if (targetSel.value !== keep) targetSel.value = "";
@@ -1767,35 +1830,38 @@
         if (label) label.textContent = `已选 ${ugPicked.size} 人`;
       }
 
-      function ugBlock(g, depth) {
-        const people = ugMembersOf(g.name);
+      /* 一个组:折叠头 + 组里的成员行 + 子组(递归)。
+         当前筛选下这组和它的子组都没人 → 返回 null,不占地方 */
+      function ugSection(g, list) {
+        const inGroup = (u) => userRoles(u).indexOf(g.name) !== -1;
+        const total = memUsers.filter(inGroup).length; // 组里实际有多少人(不受筛选影响)
+        const people = list.filter(inGroup);
         const kids = ugGroups.filter((x) => x.parent === g.name);
-        const canDel = !g.builtin && !kids.length && !people.length && g.name.indexOf("/") === -1;
-        const tag = g.builtin ? '<span class="badge-pill role-admin">内置</span>' : "";
-        const mem = people.length
-          ? people.map((u) =>
-              `<label class="ug-m"><input type="checkbox" data-uid="${u.id}"${ugPicked.has(u.id) ? " checked" : ""}>${esc(u.name)}</label>`
-            ).join("")
-          : '<span class="ug-empty">组里还没有人</span>';
-        return `<div class="ug-g" style="margin-left:${depth * 18}px">
-          <div class="ug-g-head">
+        const kidEls = kids.map((k) => ugSection(k, list)).filter(Boolean);
+        const narrowing = !!memQuery || memFilter !== "all";
+        if (narrowing && !people.length && !kidEls.length) return null;
+
+        const el = document.createElement("div");
+        el.className = "ug-g";
+        const open = !!memQuery || ugOpen.has(g.name);
+        const canDel = !g.builtin && !kids.length && !total && g.name.indexOf("/") === -1;
+        el.innerHTML = `<div class="ug-g-head">
+            <button class="ug-toggle" type="button" data-ugopen="${esc(g.name)}">${open ? "▾" : "▸"}</button>
             <b>${esc(ugLabel(g.name))}</b>
-            ${tag}
-            <span class="ug-n">${people.length} 人${kids.length ? " · " + kids.length + " 个子组" : ""}</span>
+            ${g.builtin ? '<span class="badge-pill role-admin">内置</span>' : ""}
+            <span class="ug-n">${total} 人${kids.length ? " · " + kids.length + " 个子组" : ""}</span>
             <span class="ug-sp"></span>
             ${canDel ? `<button class="m-del" type="button" data-ugdel="${esc(g.name)}">删除</button>` : ""}
-          </div>
-          <div class="ug-members">${mem}</div>
-        </div>`;
-      }
-
-      function ugPaint() {
-        const box = $("#ug-list");
-        if (!box) return;
-        box.innerHTML = ugFlat(false).map((x) => ugBlock(x.g, x.depth)).join("") ||
-          '<p class="msg">还没有用户组，先在上面新建一个。</p>';
-        ugFillSelects();
-        ugSyncMove();
+          </div>`;
+        if (open) {
+          const body = document.createElement("div");
+          body.className = "ug-body";
+          people.forEach((u) => body.appendChild(memberRow(u)));
+          kidEls.forEach((k) => body.appendChild(k));
+          if (!body.children.length) body.innerHTML = '<p class="msg">这一组还没有人。</p>';
+          el.appendChild(body);
+        }
+        return el;
       }
 
       async function ugLoad(okMsg) {
@@ -1808,11 +1874,9 @@
           // 已经不在列表里的人,从勾选里剔掉
           const alive = new Set(memUsers.map((u) => u.id));
           ugPicked = new Set(Array.from(ugPicked).filter((id) => alive.has(id)));
-          ugPaint();
+          paintMembers();
           if (okMsg) say("ug-msg", okMsg, "ok");
         } catch (err) {
-          const box = $("#ug-list");
-          if (box) box.innerHTML = "";
           say("ug-msg", err.message, "err");
         }
       }
@@ -1845,17 +1909,27 @@
       });
 
       // 勾选 / 取消勾选:选择是全局的,跨组选完一起移动
-      $("#ug-list").addEventListener("change", (e) => {
+      $("#mem-list").addEventListener("change", (e) => {
         const cb = e.target.closest("input[data-uid]");
         if (!cb) return;
         const id = Number(cb.dataset.uid);
         if (cb.checked) ugPicked.add(id);
         else ugPicked.delete(id);
+        // 同一个人可能出现在几个组里,勾选状态要一起同步
+        $$('#mem-list input[data-uid="' + id + '"]').forEach((x) => { x.checked = cb.checked; });
         ugSyncMove();
       });
 
-      // 删除空组
-      $("#ug-list").addEventListener("click", async (e) => {
+      // 展开 / 收起、删除空组
+      $("#mem-list").addEventListener("click", async (e) => {
+        const tog = e.target.closest("[data-ugopen]");
+        if (tog) {
+          const name = tog.dataset.ugopen;
+          if (ugOpen.has(name)) ugOpen.delete(name);
+          else ugOpen.add(name);
+          paintMembers();
+          return;
+        }
         const btn = e.target.closest("[data-ugdel]");
         if (!btn) return;
         const name = btn.dataset.ugdel;
@@ -1877,7 +1951,15 @@
 
       $("#ug-clear").addEventListener("click", () => {
         ugPicked = new Set();
-        ugPaint();
+        paintMembers();
+      });
+
+      $("#ug-expand").addEventListener("click", () => {
+        const allOpen = ugGroups.every((g) => ugOpen.has(g.name));
+        if (allOpen) ugOpen = new Set();
+        else ugOpen = new Set(ugGroups.map((g) => g.name));
+        $("#ug-expand").textContent = allOpen ? "展开全部" : "收起全部";
+        paintMembers();
       });
 
       $("#ug-move").addEventListener("click", async () => {
@@ -1902,10 +1984,10 @@
           const d = await res.json().catch(() => ({}));
           if (!res.ok || !d.ok) throw new Error(d.error || "移动失败，待会儿再试");
           const toLabel = to === "member" ? "普通成员" : ugLabel(to);
+          const count = d.moved;
           ugPicked = new Set();
-          // 角色变了,成员列表上的徽章也要跟着刷新
-          await renderMembers();
-          await ugLoad(`已把 ${d.moved} 人移动到「${toLabel}」`);
+          // 归属变了:成员和组结构都重新拉一遍再画
+          await renderMembers(`已把 ${count} 人移动到「${toLabel}」`);
         } catch (err) {
           say("ug-msg", err.message, "err");
         } finally {
@@ -3011,8 +3093,8 @@
             LAZY[name]();
           }
           if (name === "members") {
-            // 用户组要用成员列表算「组里有哪些人」,所以等成员拉完再画
-            renderMembers().then(() => { if (meIsOwner) ugLoad(); });
+            // 成员按用户组展开,组结构在 renderMembers 里一起拉
+            renderMembers();
           }
           if (name === "review") renderReview();
           if (name === "stats") renderStats();

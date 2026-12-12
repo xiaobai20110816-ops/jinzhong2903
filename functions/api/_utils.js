@@ -112,7 +112,7 @@ let schemaReady = null;
    每个新 isolate 里先查这一次轻量标记,对得上就直接返回,
    不用把十几条建表语句再重跑一遍 —— 冷启动时的数据库往返从十几次降到一次 */
 const SCHEMA_KEY = "schema_version";
-const SCHEMA_VERSION = "2026-11-21.1";
+const SCHEMA_VERSION = "2026-12-12.1";
 /* 版本号确认过之后,在边缘缓存里留个记号:
    这个 isolate 之后的所有请求,连那一次 D1 往返都省了 ——
    D1 是跨区域的单点,一次查询几百毫秒,能少一次是一次 */
@@ -166,9 +166,9 @@ async function repairBrokenWall(db) {
     .catch(() => {});
 }
 
-/* 内置用户组:服主 / 管理员 / AI 助手。老库第一次建 user_group 时注入这三档。
+/* 内置用户组:服主 / 管理员 / AI 助手 / 普通成员。老库第一次建 user_group 时注入这四档。
    这里直接写字符串,不能引用下面的 ROLE_* 常量(模块求值时会撞上 TDZ) */
-const BUILTIN_GROUPS = ["owner", "admin", "ai"];
+const BUILTIN_GROUPS = ["owner", "admin", "ai", "member"];
 
 async function seedUserGroups(db, now) {
   for (const name of BUILTIN_GROUPS) {
@@ -179,13 +179,19 @@ async function seedUserGroups(db, now) {
       .bind(name, now)
       .run()
       .catch(() => {});
+    // 万一这行是早先被 syncUserGroups 顺手建出来的(builtin 是 0),这里补正
+    await db
+      .prepare("UPDATE user_group SET builtin = 1 WHERE name = ?")
+      .bind(name)
+      .run()
+      .catch(() => {});
   }
   await syncUserGroups(db).catch(() => {});
 }
 
 /* 按 users.role 重新收集每个组的成员。
    members 是冗余快照,改完人的用户组后调一次就行。
-   member 不是真正的组(只是个兜底身份),不建行 */
+   member 也是一个内置组(普通成员),所以照样要收进 members */
 export async function syncUserGroups(db) {
   const rows = await db
     .prepare("SELECT id, role FROM users")
@@ -195,18 +201,19 @@ export async function syncUserGroups(db) {
   const map = new Map();
   for (const row of rows) {
     rolesOf(row.role).forEach(function (name) {
-      if (name === ROLE_MEMBER) return;
       if (!map.has(name)) map.set(name, []);
       map.get(name).push(Number(row.id));
     });
   }
   const now = Date.now();
   for (const [name] of map) {
+    // 内置组(服主 / 管理员 / AI / 普通成员)要带 builtin 标记,别当成普通组建出来
+    const builtin = BUILTIN_GROUPS.indexOf(name) !== -1 ? 1 : 0;
     await db
       .prepare(
-        "INSERT OR IGNORE INTO user_group (name, parent, members, managers, builtin, created_at) VALUES (?, '', '[]', '[]', 0, ?)"
+        "INSERT OR IGNORE INTO user_group (name, parent, members, managers, builtin, created_at) VALUES (?, '', '[]', '[]', ?, ?)"
       )
-      .bind(name, now)
+      .bind(name, builtin, now)
       .run()
       .catch(() => {});
   }
