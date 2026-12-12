@@ -193,6 +193,19 @@
       border-color: rgba(255, 100, 100, 0.72);
     }
     .ug-g-head .m-del:disabled { opacity: 0.45; cursor: default; }
+    /* 组头里的「组密码」:比删除低调,和金色点缀同色系 */
+    .ug-g-head .ug-pw {
+      font-family: var(--font-body);
+      font-size: 0.76rem;
+      color: var(--gold);
+      background: transparent;
+      border: 1px solid rgba(212, 175, 96, 0.42);
+      border-radius: 10px;
+      padding: 5px 10px;
+      cursor: pointer;
+    }
+    .ug-g-head .ug-pw:hover { background: rgba(212, 175, 96, 0.12); }
+    .ug-g-head .ug-pw:disabled { opacity: 0.45; cursor: default; }
     /* 批量勾选:每行最前面的小方框 */
     .m-pick { flex: none; display: inline-flex; align-items: center; }
     .m-pick input { width: 16px; height: 16px; cursor: pointer; accent-color: var(--gold); }
@@ -929,7 +942,8 @@
             <p class="msg" id="mem-msg"></p>
             <p class="msg" id="ug-msg"></p>
             <p class="tip ug-tip" data-owner-only>
-              组可以嵌套：把一个组建在另一个组下面，它就是那个组的子组。同一个人不会同时待在两个并列的组里 —— 批量移动时，勾中的人整体搬到目标组，原来那些并列的组自动退出。服主和管理员的身份不会被移走：移动他们时，会在目标组里自动建一个「服主 / 管理员」子组，人放进那个子组，目标组本身的层级不动。想把某人移出所有组，目标选「普通成员」。只有空组（组里没人、下面也没子组）才能删。
+              组可以嵌套：把一个组建在另一个组下面，它就是那个组的子组。同一个人不会同时待在两个并列的组里 —— 批量移动时，勾中的人整体搬到目标组，原来那些并列的组自动退出。服主和管理员的身份不会被移走：移动他们时，会在目标组里自动建一个「服主 / 管理员」子组，人放进那个子组，目标组本身的层级不动。想把某人移出所有组，目标选「普通成员」。只有空组（组里没人、下面也没子组）才能删。<br>
+              组头右上角的「设组密码」可以给用户组配一个登录密码：OptiDesk 里选「用户组」身份，填组名 + 组密码就能登录，组里所有人共用同一份课表 / 布局 / 设置，也能下载安装包（但不具备网站管理权限）。改密码或清空密码，已经登录的组身份会立刻失效。
             </p>
           </div>
 
@@ -1849,8 +1863,9 @@
             <button class="ug-toggle" type="button" data-ugopen="${esc(g.name)}">${open ? "▾" : "▸"}</button>
             <b>${esc(ugLabel(g.name))}</b>
             ${g.builtin ? '<span class="badge-pill role-admin">内置</span>' : ""}
-            <span class="ug-n">${total} 人${kids.length ? " · " + kids.length + " 个子组" : ""}</span>
+            <span class="ug-n">${total} 人${kids.length ? " · " + kids.length + " 个子组" : ""}${g.has_password ? " · 有组密码" : ""}</span>
             <span class="ug-sp"></span>
+            ${!g.builtin ? `<button class="ug-pw" type="button" data-ugpass="${esc(g.name)}">${g.has_password ? "改组密码" : "设组密码"}</button>` : ""}
             ${canDel ? `<button class="m-del" type="button" data-ugdel="${esc(g.name)}">删除</button>` : ""}
           </div>`;
         if (open) {
@@ -1920,7 +1935,7 @@
         ugSyncMove();
       });
 
-      // 展开 / 收起、删除空组
+      // 展开 / 收起、删除空组、设置组密码
       $("#mem-list").addEventListener("click", async (e) => {
         const tog = e.target.closest("[data-ugopen]");
         if (tog) {
@@ -1928,6 +1943,40 @@
           if (ugOpen.has(name)) ugOpen.delete(name);
           else ugOpen.add(name);
           paintMembers();
+          return;
+        }
+        const pwBtn = e.target.closest("[data-ugpass]");
+        if (pwBtn) {
+          const name = pwBtn.dataset.ugpass;
+          const input = prompt(
+            `给用户组「${ugLabel(name)}」设置组密码（6 位以上）。\n\n` +
+              "组里的人和知道这个密码的人，都能以「组身份」登录 OptiDesk：共用同一份课表 / 布局，也能下载安装包。\n" +
+              "留空并确定 = 清除组密码，已经登录的组身份会立刻失效。",
+            ""
+          );
+          if (input === null) return; // 点了取消
+          const password = input.trim();
+          if (password && password.length < 6) {
+            say("ug-msg", "组密码至少 6 位", "err");
+            return;
+          }
+          pwBtn.disabled = true;
+          try {
+            const res = await fetch(API + "/user-groups/" + encodeURIComponent(name), {
+              method: "PUT",
+              headers: { "content-type": "application/json" },
+              credentials: "same-origin",
+              body: JSON.stringify({ password }),
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok || !d.ok) throw new Error(d.error || "设置失败，待会儿再试");
+            await ugLoad(
+              password ? `已给「${ugLabel(name)}」设置组密码` : `已清除「${ugLabel(name)}」的组密码`
+            );
+          } catch (err) {
+            say("ug-msg", err.message, "err");
+            pwBtn.disabled = false;
+          }
           return;
         }
         const btn = e.target.closest("[data-ugdel]");

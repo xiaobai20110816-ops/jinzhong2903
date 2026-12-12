@@ -112,7 +112,7 @@ let schemaReady = null;
    每个新 isolate 里先查这一次轻量标记,对得上就直接返回,
    不用把十几条建表语句再重跑一遍 —— 冷启动时的数据库往返从十几次降到一次 */
 const SCHEMA_KEY = "schema_version";
-const SCHEMA_VERSION = "2026-12-12.2";
+const SCHEMA_VERSION = "2026-12-12.4";
 /* 版本号确认过之后,在边缘缓存里留个记号:
    这个 isolate 之后的所有请求,连那一次 D1 往返都省了 ——
    D1 是跨区域的单点,一次查询几百毫秒,能少一次是一次 */
@@ -407,8 +407,25 @@ export function ensureSchema(db) {
            )`
         )
         .run();
+      // 组密码:用户组也能当身份登录(OptiDesk 的组身份),只存加盐哈希
+      await addColumn(db, "user_group", "pass_hash", "TEXT");
+      await addColumn(db, "user_group", "pass_salt", "TEXT");
       // 现有角色先转成组:服主 / 管理员 / AI 助手是内置组,成员按 users.role 回收
       await seedUserGroups(db, Date.now());
+
+      // ---- 组会话:组身份登录后拿到的 Cookie 记在这里 ----
+      await db
+        .prepare(
+          `CREATE TABLE IF NOT EXISTS group_sessions (
+             token TEXT PRIMARY KEY,
+             group_name TEXT NOT NULL,
+             created_at INTEGER NOT NULL,
+             expires_at INTEGER NOT NULL
+           )`
+        )
+        .run();
+      await db.prepare(`CREATE INDEX IF NOT EXISTS idx_gsessions_group ON group_sessions(group_name)`).run();
+      await db.prepare(`CREATE INDEX IF NOT EXISTS idx_gsessions_exp ON group_sessions(expires_at)`).run();
 
       // ---- 帖子点赞:一人对一帖只能点一次,靠联合主键去重 ----
       await db
@@ -731,6 +748,35 @@ export function ensureSchema(db) {
         )
         .run();
 
+      // ---- OptiDesk 桌面数据:一个账号一行,存课表 / 布局 / 设置的 JSON ----
+      // 桌面端打开时拉一次、退出时推一次,单行读写就够
+      await db
+        .prepare(
+          `CREATE TABLE IF NOT EXISTS desk_state (
+             user_id INTEGER PRIMARY KEY,
+             settings TEXT,
+             timetable TEXT,
+             layout TEXT,
+             updated_at INTEGER NOT NULL,
+             client TEXT
+           )`
+        )
+        .run();
+
+      // ---- 组共享的桌面数据:一个用户组一行,组里所有人共用 ----
+      await db
+        .prepare(
+          `CREATE TABLE IF NOT EXISTS desk_state_group (
+             group_name TEXT PRIMARY KEY,
+             settings TEXT,
+             timetable TEXT,
+             layout TEXT,
+             updated_at INTEGER NOT NULL,
+             client TEXT
+           )`
+        )
+        .run();
+
       // 顺手做一次性的脏数据修复(settings 表已经建好,标记写在里面)
       await repairBrokenWall(db);
 
@@ -1022,6 +1068,50 @@ export async function currentUser(request, env) {
       .catch(() => {});
   }
   return publicUser(row);
+}
+
+/* ============================================================
+   组身份(用户组登录)
+   ------------------------------------------------------------
+   用户组也能当一个"身份"用:服主给组设一个组密码,组里的人
+   (或者只知道组密码的人)就能以组身份登录 OptiDesk —— 共享同一份
+   桌面数据、下载安装包,但拿不到网站后台权限。
+   会话单独一张表、单独一个 Cookie,和个人账号的 Cookie 互不影响。
+   ============================================================ */
+
+export const GROUP_COOKIE_NAME = "c103_group";
+export const GROUP_SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+
+export function groupCookie(token, maxAgeSec) {
+  return `${GROUP_COOKIE_NAME}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSec}`;
+}
+
+export function clearGroupCookie() {
+  return `${GROUP_COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+}
+
+/* 从 Cookie 认出当前的组身份;没登录、过期或者组密码已被清掉都返回 null */
+export async function currentGroup(request, env) {
+  if (!env.DB) return null;
+  const token = readCookie(request, GROUP_COOKIE_NAME);
+  if (!token) return null;
+
+  const row = await env.DB.prepare(
+    `SELECT gs.group_name, gs.expires_at, g.pass_hash, g.builtin
+       FROM group_sessions gs JOIN user_group g ON g.name = gs.group_name
+      WHERE gs.token = ?`
+  )
+    .bind(token)
+    .first()
+    .catch(() => null);
+
+  if (!row) return null;
+  /* 服主把组密码清了,或者这个组没了:旧会话立刻作废 */
+  if (Number(row.expires_at) < Date.now() || !row.pass_hash) {
+    await env.DB.prepare("DELETE FROM group_sessions WHERE token = ?").bind(token).run().catch(() => {});
+    return null;
+  }
+  return { name: String(row.group_name || ""), builtin: row.builtin ? 1 : 0 };
 }
 
 /* ============================================================

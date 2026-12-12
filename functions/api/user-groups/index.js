@@ -43,13 +43,15 @@ const RESERVED = IDENTITY_GROUPS.concat([ROLE_MEMBER]);
 async function loadGroups(db) {
   const { results } = await db
     .prepare(
-      "SELECT name, parent, members, managers, builtin, created_at FROM user_group ORDER BY builtin DESC, created_at ASC, name ASC"
+      "SELECT name, parent, members, managers, builtin, pass_hash, created_at FROM user_group ORDER BY builtin DESC, created_at ASC, name ASC"
     )
     .all();
   return (results || []).map((g) => ({
     name: String(g.name || ""),
     parent: String(g.parent || ""),
     builtin: g.builtin ? 1 : 0,
+    /* 只告诉前端「有没有设组密码」，哈希本身不出库 */
+    has_password: g.pass_hash ? 1 : 0,
     members: safeParse(g.members).map(Number).filter(Boolean),
     created_at: g.created_at,
   }));
@@ -108,6 +110,7 @@ export async function onRequestGet({ request, env }) {
       name: g.name,
       parent: g.parent,
       builtin: g.builtin,
+      has_password: g.has_password,
       members: live.get(g.name) || [],
       children: children.get(g.name) || [],
     })),

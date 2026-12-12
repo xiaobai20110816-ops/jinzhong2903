@@ -16,7 +16,7 @@
    ============================================================ */
 
 import { b2Config, s3Put, s3Get, s3Delete, s3List, s3Presign } from "./api/_b2.js";
-import { currentUser, isStaff, ensureSchema } from "./api/_utils.js";
+import { currentUser, currentGroup, isStaff, ensureSchema } from "./api/_utils.js";
 
 const COOKIE = "c103_admin";
 const COOKIE_PATH = "/1";
@@ -247,7 +247,8 @@ async function b2Ready(env) {
 
 /* ---------------------------------------------------------- 操作分发 */
 
-/* 安装包下载的准入：实名同学（站点登录）或持有 /1 密码（管理 Cookie / Bearer）。
+/* 安装包下载的准入：实名同学（站点登录）、用户组身份（组密码登录）
+   或持有 /1 密码（管理 Cookie / Bearer）。
    「实名」按站点口径：verified=1，管理员和服主即便没走实名审核也放行。 */
 async function canDownloadPackage(request, env) {
   const a = await authed(request, env);
@@ -256,7 +257,10 @@ async function canDownloadPackage(request, env) {
   try {
     await ensureSchema(env.DB);
     const me = await currentUser(request, env);
-    return !!(me && (me.verified || isStaff(me)));
+    if (me && (me.verified || isStaff(me))) return true;
+    /* 组身份：组密码由服主设置，能登录就说明有资格拿安装包 */
+    const group = await currentGroup(request, env);
+    return !!group;
   } catch (e) {
     return false;
   }
@@ -266,11 +270,11 @@ async function canDownloadPackage(request, env) {
 function downloadDenied(request) {
   const accept = (request.headers.get("accept") || "").toLowerCase();
   if (accept.indexOf("text/html") < 0) {
-    return err("安装包只对实名同学开放，请先在站内登录并完成实名", 403);
+    return err("安装包只对实名同学和用户组开放，请先登录或找服主要组密码", 403);
   }
   return html(`<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title>需要实名 · OptiDesk</title>
+<meta name="robots" content="noindex,nofollow"><title>需要登录 · OptiDesk</title>
 <style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f17;color:#e6ebf5;font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
 .card{width:min(92vw,380px);padding:26px;border-radius:16px;background:#141a26;border:1px solid #263043;text-align:center}
@@ -279,8 +283,8 @@ a{display:inline-block;margin:0 4px;padding:10px 16px;border-radius:10px;backgro
 a.ghost{background:#24314a;color:#cdd6e6}
 </style></head><body>
 <div class="card">
-<h1>安装包只对实名同学开放</h1>
-<p>这个安装包只给完成实名的同学下载。<br>还没登录或还没通过实名的话，先去账号页处理。</p>
+<h1>安装包需要登录后下载</h1>
+<p>用完成实名的站内账号登录，或者用服主给的「用户组 + 组密码」登录。<br>OptiDesk 里点更新时同样可以用这两种身份。</p>
 <a href="/account.html">去登录 / 实名</a>
 <a class="ghost" href="/1">用 /1 密码登录</a>
 </div></body></html>`, null, 403);
@@ -296,7 +300,7 @@ const HELP = [
   "    query{sql,params?} | insert{table,values} | update{table,values,where} | delete{table,where|all:true}",
   "密码：password.set{password} | password.clear | password.status",
   "B2：b2.list{prefix?,maxKeys?,token?} | b2.download?key= | b2.put | b2.delete{key}",
-  "    b2.presign{method,key,expires?} 生成直传/直下 URL；download / launcher 下载安装包（实名同学或 /1 登录可用）",
+  "    b2.presign{method,key,expires?} 生成直传/直下 URL；download / launcher 下载安装包（实名同学 / 用户组 / /1 登录可用）",
 ].join("\n");
 
 async function handleOp(op, p, env, request) {
