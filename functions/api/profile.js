@@ -15,6 +15,9 @@ import {
   GRADES,
   classNo,
   classLabel,
+  STUDENT_NO_RE,
+  studentNoClean,
+  studentNoClash,
 } from "./_utils.js";
 
 const MAX_SIGNATURE = 40;
@@ -46,14 +49,26 @@ export async function onRequestPost({ request, env }) {
   if (payload.action === "class") {
     const grade = String(payload.grade || "").trim();
     const cno = classNo(payload.classNo);
+    const sno = studentNoClean(payload.studentNo);
     if (GRADES.indexOf(grade) < 0) return fail("选一下自己是几年级的");
     if (!cno) return fail("班号填 1~99 之间的数字");
-    await env.DB.prepare("UPDATE users SET grade = ?, class_no = ? WHERE id = ?")
-      .bind(grade, cno, me.id)
+    if (!STUDENT_NO_RE.test(sno)) return fail("学号填 4~20 位数字或字母");
+    // 学号在同一个用户组里不能重复(member 组例外)
+    const clash = await studentNoClash(env.DB, sno, me.roles, me.id);
+    if (clash) return fail(`这个学号在「${clash}」里已经有人用了`);
+    await env.DB.prepare("UPDATE users SET grade = ?, class_no = ?, student_no = ? WHERE id = ?")
+      .bind(grade, cno, sno, me.id)
       .run();
     return json({
       ok: true,
-      user: { ...me, grade, class_no: cno, class_label: classLabel(grade, cno), classed: 1 },
+      user: {
+        ...me,
+        grade,
+        class_no: cno,
+        student_no: sno,
+        class_label: classLabel(grade, cno),
+        classed: 1,
+      },
     });
   }
 

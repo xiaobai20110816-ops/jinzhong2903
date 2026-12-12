@@ -31,6 +31,9 @@ import {
   isOwner as isOwnerRole,
   rolesOf,
   syncUserGroups,
+  STUDENT_NO_RE,
+  studentNoClean,
+  studentNoClash,
 } from "../_utils.js";
 
 const MIN_PASSWORD = 6;
@@ -274,6 +277,17 @@ export async function onRequestPut({ request, env, params }) {
     sets.push("banned = ?");
     binds.push(banned);
     changed.push(banned ? "封禁" : "解封");
+  }
+
+  // 学号:本人自己填,服主可以帮改;同样只在同一个用户组里查重
+  if (payload.student_no !== undefined) {
+    const sno = studentNoClean(payload.student_no);
+    if (sno && !STUDENT_NO_RE.test(sno)) return fail("学号填 4~20 位数字或字母");
+    const clash = await studentNoClash(env.DB, sno, rolesOf(row.role), id);
+    if (clash) return fail(`这个学号在「${clash}」里已经有人用了`);
+    sets.push("student_no = ?");
+    binds.push(sno);
+    changed.push("学号");
   }
 
   // 实名:填真名 / 审核通过 / 取消实名

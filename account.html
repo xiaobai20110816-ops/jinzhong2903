@@ -290,6 +290,11 @@
               </div>
               <em class="field-tip">填完才算是本班成员，别人才知道你是谁班的</em>
             </div>
+            <label class="field">
+              <span>学号</span>
+              <input id="reg-sno" type="text" maxlength="20" autocomplete="off" placeholder="4~20 位数字或字母，如 20260301">
+              <em class="field-tip">学号也必填；只有你自己和服主看得到，其他人看不到</em>
+            </label>
             <!-- 人机验证:后台配置 Turnstile 后由脚本渲染 -->
             <div class="acc-ts" id="ts-register" hidden></div>
             <p class="form-msg" id="reg-msg"></p>
@@ -309,7 +314,7 @@
 
           <!-- 没登记年级班级的老账号:顶上挂一条,提醒去下面补 -->
           <div class="acc-need-class" id="acc-need-class" hidden>
-            <b>还差班级信息</b>
+            <b>还差班级信息和学号</b>
             <span>补完之前只能看、不能发帖评论 —— 和游客一个待遇。就在下面「班级信息」那一栏填。</span>
           </div>
 
@@ -348,7 +353,12 @@
               </div>
               <button class="submit-btn" type="button" id="acc-class-save">保存班级</button>
             </div>
-            <em class="field-tip">年级 + 班号，用来对齐所有账号</em>
+            <div class="acc-nick-row" style="margin-top:8px">
+              <div class="class-pick">
+                <input id="acc-sno" type="text" maxlength="20" autocomplete="off" placeholder="学号，4~20 位数字或字母">
+              </div>
+            </div>
+            <em class="field-tip">年级 + 班号 + 学号，用来对齐所有账号；学号只有你自己和服主看得到，同一个用户组里不能重复</em>
             <p class="form-msg" id="acc-class-msg"></p>
           </div>
 
@@ -481,6 +491,8 @@
         if (gSel) gSel.value = user.grade || "";
         const cInp = $("#acc-classno");
         if (cInp) cInp.value = user.class_no || "";
+        const sInp = $("#acc-sno");
+        if (sInp) sInp.value = user.student_no || "";
 
         // 从个人主页的入口跳进来时带着 #sec-username / #sec-password 锚点,
         // 但资料卡在登录状态回来前是 hidden 的,浏览器原生的锚点滚动会落空,这里补上(只滚一次)
@@ -497,15 +509,17 @@
         const btn = $("#acc-class-save");
         const grade = $("#acc-grade").value;
         const classNo = $("#acc-classno").value;
+        const sno = $("#acc-sno").value.trim();
         if (!grade) { say(msg, "选一下自己是几年级的", "err"); return; }
         const n = parseInt(classNo, 10);
         if (!(n >= 1 && n <= 99)) { say(msg, "班号填 1~99 之间的数字", "err"); return; }
+        if (!/^[0-9A-Za-z]{4,20}$/.test(sno)) { say(msg, "学号填 4~20 位数字或字母", "err"); return; }
 
         btn.disabled = true;
         btn.textContent = "保存中";
         try {
           // 走 saveProfile:它会顺手更新本地缓存并通知全站
-          const user = await A.saveProfile({ action: "class", grade: grade, classNo: n });
+          const user = await A.saveProfile({ action: "class", grade: grade, classNo: n, studentNo: sno });
           current = user;
           say(msg, "班级信息已保存：" + (user.class_label || ""), "ok");
           const need = $("#acc-need-class");
@@ -636,17 +650,19 @@
         const pass2 = $("#reg-pass2").value;
         const grade = $("#reg-grade").value;
         const classNo = $("#reg-classno").value;
+        const sno = $("#reg-sno").value.trim();
         if (!name || !pass) { say(msg, "用户名和密码都要填", "err"); return; }
         if (pass !== pass2) { say(msg, "两次输入的密码不一样", "err"); return; }
         if (!grade) { say(msg, "选一下自己是几年级的", "err"); return; }
         const cno = parseInt(classNo, 10);
         if (!(cno >= 1 && cno <= 99)) { say(msg, "班号填 1~99 之间的数字", "err"); return; }
+        if (!/^[0-9A-Za-z]{4,20}$/.test(sno)) { say(msg, "学号填 4~20 位数字或字母", "err"); return; }
         if (!turnstileGate("register", msg)) return;
 
         btn.disabled = true;
         btn.textContent = "注册中";
         try {
-          await A.register(name, pass, grade, cno, TS.tokens.register);
+          await A.register(name, pass, grade, cno, sno, TS.tokens.register);
           say(msg, "", "");
           render(A.user);
           window.scrollTo({ top: 0, behavior: "smooth" });

@@ -677,7 +677,7 @@ const C103Auth = {
     return this.user;
   },
 
-  async register(username, password, grade, classNo, turnstileToken) {
+  async register(username, password, grade, classNo, studentNo, turnstileToken) {
     const d = await apiFetch(API + "/auth/register", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -688,6 +688,8 @@ const C103Auth = {
         // 班级信息:注册时就得登记,老账号在个人中心补
         grade: grade || "",
         classNo: classNo || "",
+        // 学号:和年级班级一起必填,只有自己和服主看得到
+        studentNo: studentNo || "",
         // 人机验证:后台没配 Turnstile 时后端会忽略这个空串
         turnstileToken: turnstileToken || "",
       }),

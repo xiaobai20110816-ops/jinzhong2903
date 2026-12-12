@@ -1618,7 +1618,7 @@
             <div class="m-sub">${esc(u.signature || "（还没写个性签名）")}</div>
             <div class="m-meta">注册于 ${esc(fmtDate(u.created_at))} · 已发 ${Number(u.posts) || 0} 条 · ${
               u.class_label ? esc(u.class_label) : '<em class="m-noclass">未登记班级</em>'
-            }</div>
+            }${u.student_no ? " · 学号 " + esc(u.student_no) : ""}</div>
             ${
               u.banned
                 ? ""

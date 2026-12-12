@@ -112,7 +112,7 @@ let schemaReady = null;
    每个新 isolate 里先查这一次轻量标记,对得上就直接返回,
    不用把十几条建表语句再重跑一遍 —— 冷启动时的数据库往返从十几次降到一次 */
 const SCHEMA_KEY = "schema_version";
-const SCHEMA_VERSION = "2026-12-12.1";
+const SCHEMA_VERSION = "2026-12-12.2";
 /* 版本号确认过之后,在边缘缓存里留个记号:
    这个 isolate 之后的所有请求,连那一次 D1 往返都省了 ——
    D1 是跨区域的单点,一次查询几百毫秒,能少一次是一次 */
@@ -353,6 +353,8 @@ export function ensureSchema(db) {
       // 班级信息:年级(高一 / 高二 / 高三)+ 班号。两个都填了才算「登记过」
       await addColumn(db, "users", "grade", "TEXT");
       await addColumn(db, "users", "class_no", "INTEGER");
+      // 学号:和年级班级一起登记,只有本人和服主看得到
+      await addColumn(db, "users", "student_no", "TEXT");
 
       // ---- 个人主页点赞:一人对一人只能点一次,靠联合主键去重 ----
       await db
@@ -844,9 +846,40 @@ export function classLabel(grade, no) {
   return GRADES.indexOf(g) >= 0 && n ? `${g}(${n})班` : "";
 }
 
+/* 学号:4~20 位数字 / 字母,统一去掉首尾空白 */
+export const STUDENT_NO_RE = /^[0-9A-Za-z]{4,20}$/;
+export function studentNoClean(value) {
+  return String(value == null ? "" : value).trim();
+}
+
+/* 学号只在「同一个用户组」里查重(member 组例外,可以重复):
+   逐个比对同学号的其它账号,只要和自己有共同的非 member 用户组,就算冲突。
+   返回冲突的组名,没冲突返回空串。
+   注册时组是 member,所以天然不会撞;挪组 / 改组时才会真正查。 */
+export async function studentNoClash(db, no, groups, exceptId) {
+  const target = studentNoClean(no);
+  if (!target) return "";
+  const mine = (groups || []).filter((g) => g && g !== ROLE_MEMBER);
+  if (!mine.length) return "";
+  const rows = await db
+    .prepare("SELECT id, role FROM users WHERE student_no = ?")
+    .bind(target)
+    .all()
+    .then((r) => r.results || [])
+    .catch(() => []);
+  for (const row of rows) {
+    if (exceptId && Number(row.id) === Number(exceptId)) continue;
+    const theirGroups = rolesOf(row.role).filter((g) => g !== ROLE_MEMBER);
+    const shared = theirGroups.filter((g) => mine.indexOf(g) !== -1)[0];
+    if (shared) return shared;
+  }
+  return "";
+}
+
 /* 这行 users 记录登记过班级没有 */
 export function classReady(row) {
-  return !!classLabel(row && row.grade, row && row.class_no);
+  // 年级 / 班号 / 学号 三样齐了才算登记完成
+  return !!classLabel(row && row.grade, row && row.class_no) && !!studentNoClean(row && row.student_no);
 }
 
 /* 没登记班级的账号一律按游客对待:只能看,不能发。
@@ -857,7 +890,7 @@ export function classGate(me) {
   if (!me) return fail("登录后才能操作", 401);
   if (isStaff(me)) return null;
   if (!me.classed) {
-    return fail("先把班级信息补上：你是几年级几班的？在个人中心填一下就能发了", 403);
+    return fail("先把班级信息和学号补上：你是几年级几班的、学号是多少？在个人中心填一下就能发了", 403);
   }
   return null;
 }
@@ -882,11 +915,13 @@ export function publicUser(row) {
     display_name: String(row.display_name == null ? "" : row.display_name).trim(),
     // 个人主页壁纸 key:自己看自己时带上,方便个人中心回显 / 清除
     wallpaper_key: row.wallpaper_key || "",
-    // 班级信息:年级 + 班号,两个都填了 classed 才是 true
+    // 班级信息:年级 + 班号,再加上学号,三样齐了 classed 才是 true
     grade: String(row.grade == null ? "" : row.grade).trim(),
     class_no: classNo(row.class_no),
     class_label: classLabel(row.grade, row.class_no),
     classed: classReady(row) ? 1 : 0,
+    // 学号:只有本人(这个接口只回给本人)和服主看得到,不跟着公开资料下发
+    student_no: studentNoClean(row.student_no),
     // 官方认证头衔:公开信息,自己当然也看得到
     cert_title: String(row.cert_title == null ? "" : row.cert_title).trim(),
     cert_level: certLevel(row.cert_level),
@@ -959,7 +994,7 @@ export async function currentUser(request, env) {
 
   const row = await env.DB.prepare(
     `SELECT u.id, u.username, u.role, u.avatar_key, u.signature, u.banned,
-            u.real_name, u.verified, u.display_name, u.wallpaper_key, u.grade, u.class_no,
+            u.real_name, u.verified, u.display_name, u.wallpaper_key, u.grade, u.class_no, u.student_no,
             u.cert_title, u.cert_level, u.photos, s.expires_at, s.last_seen
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token = ?`

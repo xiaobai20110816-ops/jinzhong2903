@@ -18,6 +18,8 @@ import {
   publicUser,
   GRADES,
   classNo,
+  STUDENT_NO_RE,
+  studentNoClean,
   verifyTurnstile,
 } from "../_utils.js";
 
@@ -42,6 +44,8 @@ export async function onRequestPost({ request, env }) {
   // 班级信息:注册时就登记,老账号后面自己去个人中心补
   const grade = String(payload.grade || "").trim();
   const cno = classNo(payload.classNo);
+  // 学号:和年级班级一起必填,只有本人和服主看得到
+  const sno = studentNoClean(payload.studentNo);
 
   if (!USERNAME_RE.test(username)) {
     return fail("用户名 2~16 位，中文、字母、数字、下划线都可以");
@@ -50,6 +54,7 @@ export async function onRequestPost({ request, env }) {
   if (password.length > MAX_PASSWORD) return fail("密码太长了，换短一点的");
   if (GRADES.indexOf(grade) < 0) return fail("选一下自己是几年级的");
   if (!cno) return fail("班号填 1~99 之间的数字");
+  if (!STUDENT_NO_RE.test(sno)) return fail("学号填 4~20 位数字或字母");
 
   // 人机验证:后台配了 Turnstile 才生效,没配就照旧放行
   if (!(await verifyTurnstile(env, request, payload.turnstileToken))) {
@@ -78,10 +83,10 @@ export async function onRequestPost({ request, env }) {
   let res;
   try {
     res = await env.DB.prepare(
-      `INSERT INTO users (username, salt, pass_hash, avatar_key, signature, role, cid, created_at, grade, class_no)
-       VALUES (?, ?, ?, NULL, '', 'member', ?, ?, ?, ?)`
+      `INSERT INTO users (username, salt, pass_hash, avatar_key, signature, role, cid, created_at, grade, class_no, student_no)
+       VALUES (?, ?, ?, NULL, '', 'member', ?, ?, ?, ?, ?)`
     )
-      .bind(username, salt, await hashPassword(password, salt), cid, now, grade, cno)
+      .bind(username, salt, await hashPassword(password, salt), cid, now, grade, cno, sno)
       .run();
   } catch (e) {
     // 同名的两个请求同时进来时,唯一索引会挡下后一个
@@ -97,7 +102,7 @@ export async function onRequestPost({ request, env }) {
     .run();
 
   return jsonWith(
-    { ok: true, user: publicUser({ id, username, role: "member", avatar_key: "", signature: "", grade, class_no: cno }) },
+    { ok: true, user: publicUser({ id, username, role: "member", avatar_key: "", signature: "", grade, class_no: cno, student_no: sno }) },
     { "set-cookie": sessionCookie(token, Math.floor(SESSION_TTL_MS / 1000)) }
   );
 }

@@ -14,6 +14,7 @@ import {
   ensureSchema,
   currentUser,
   isStaff,
+  isOwner,
   classNo,
   classLabel,
   primaryRole,
@@ -26,9 +27,11 @@ export async function onRequestGet({ request, env }) {
 
   const me = await currentUser(request, env);
   if (!isStaff(me)) return fail("只有服主和管理员能看成员列表", 403);
+  // 学号算隐私:只有服主能看别人的,管理员列表里一律不返回
+  const canSeeNo = isOwner(me);
 
   const { results } = await env.DB.prepare(
-    `SELECT id, username, role, avatar_key, signature, banned, real_name, verified, display_name, cert_title, cert_level, created_at, grade, class_no
+    `SELECT id, username, role, avatar_key, signature, banned, real_name, verified, display_name, cert_title, cert_level, created_at, grade, class_no, student_no
        FROM users
       ORDER BY CASE
                  WHEN instr(',' || IFNULL(role, '') || ',', ',owner,') > 0 THEN 0
@@ -64,6 +67,7 @@ export async function onRequestGet({ request, env }) {
     grade: String(u.grade == null ? "" : u.grade).trim(),
     class_no: classNo(u.class_no),
     class_label: classLabel(u.grade, u.class_no),
+    student_no: canSeeNo ? String(u.student_no == null ? "" : u.student_no).trim() : "",
   }));
 
   return json({ ok: true, users, me: me.id });
