@@ -289,6 +289,18 @@ body.poster .site-header:not(.is-scrolled) {
   backdrop-filter: blur(18px) saturate(1.35);
   text-align: center;
 }
+.od-btns {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 22px;
+}
+.od-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
 .od-btn {
   display: inline-flex;
   align-items: center;

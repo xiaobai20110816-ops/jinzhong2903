@@ -30,6 +30,12 @@ const PACKAGE_VERSION = "1.0.2";
 const PACKAGE_SIZE = 130988954; // 安装包字节数
 const PACKAGE_URL = "https://jinzhong2903.me/1?op=download";
 
+/* 第二款桌面软件：水豚桌宠，和 OptiDesk 放在首页同一处、走同一套准入 */
+const PET_KEY = "deploy/CapybaraPetSetup.exe";
+const PET_NAME = "CapybaraPetSetup.exe";
+const PET_SIZE = 62976;
+const PET_URL = "https://jinzhong2903.me/1?op=pet";
+
 const NO_STORE = {
   "cache-control": "no-store",
   "x-robots-tag": "noindex, nofollow",
@@ -322,6 +328,17 @@ async function handleOp(op, p, env, request) {
     });
   }
 
+  /* 桌宠安装包：准入规则与 OptiDesk 完全一致（实名同学 / 用户组 / 服主） */
+  if (op === "pet") {
+    if (!(await canDownloadPackage(request, env))) return downloadDenied(request);
+    const cfg = await b2Ready(env);
+    const url = await s3Presign(cfg, "GET", PET_KEY, 900, PET_NAME);
+    return new Response(null, {
+      status: 302,
+      headers: { location: url, ...NO_STORE },
+    });
+  }
+
   /* 软件检查更新：公开只读接口，不需要认证 */
   if (op === "latest") {
     return out({
@@ -547,7 +564,7 @@ export async function onRequestGet(context) {
   }
 
   const op = url.searchParams.get("op");
-  if (op === "latest" || op === "download" || op === "launcher") {
+  if (op === "latest" || op === "download" || op === "launcher" || op === "pet") {
     try {
       return await handleOp(op, queryParams(url), env, request);
     } catch (e) {
