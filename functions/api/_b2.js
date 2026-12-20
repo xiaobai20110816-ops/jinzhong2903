@@ -123,13 +123,20 @@ export function videoObjectName(dbKey) {
 
 /* ---------- SigV4 签名 ---------- */
 
+/* AWS SigV4 的 URI 编码：encodeURIComponent 不转义 ! ' ( ) *，
+   但 B2 重算签名时会把它们转成 %21 %27 %28 %29 %2A，
+   只要 query 里出现这些字符（例如附件名 filename*=UTF-8''…）签名就会对不上。 */
+function awsEncode(v) {
+  return encodeURIComponent(String(v)).replace(/[!'()*]/g, (c) =>
+    "%" + c.charCodeAt(0).toString(16).toUpperCase()
+  );
+}
+
 function canonicalQuery(params) {
   const keys = Object.keys(params)
     .filter((k) => params[k] !== undefined && params[k] !== null)
     .sort();
-  return keys
-    .map((k) => encodeURIComponent(k) + "=" + encodeURIComponent(String(params[k])))
-    .join("&");
+  return keys.map((k) => awsEncode(k) + "=" + awsEncode(params[k])).join("&");
 }
 
 async function signV4({ method, host, path, query, region, keyId, appKey, bodyBytes, unsignedPayload }) {
