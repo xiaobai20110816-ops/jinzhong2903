@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>卢辰奚 · 生日快乐</title>
+<meta name="theme-color" content="#1b0f22">
+<style>
+  :root{
+    --bg1:#1b0f22; --bg2:#3a1533; --bg3:#5c2036;
+    --cream:#fff6ea; --gold:#ffd479; --rose:#ff8fb1; --mint:#8ee6c8;
+    --ink:#2a1520;
+    --mono:"JetBrains Mono",Consolas,"SF Mono",Menlo,monospace;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    margin:0;color:var(--cream);overflow:hidden;
+    font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    background:
+      radial-gradient(1200px 700px at 15% -10%, #6b2440 0%, transparent 60%),
+      radial-gradient(900px 600px at 90% 0%, #4a1c58 0%, transparent 55%),
+      radial-gradient(1000px 800px at 50% 120%, #7a2a3c 0%, transparent 60%),
+      linear-gradient(160deg,var(--bg1),var(--bg2) 55%,var(--bg3));
+    background-attachment:fixed;
+  }
+  /* 背景光点 */
+  .bokeh{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+  .bokeh i{
+    position:absolute;border-radius:50%;background:radial-gradient(circle,#ffd7a8 0%,rgba(255,190,140,.35) 45%,transparent 70%);
+    opacity:.35;animation:drift 18s ease-in-out infinite alternate;
+  }
+  @keyframes drift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(20px,-30px,0) scale(1.15)}}
+
+  .stage{position:relative;z-index:2;height:100%;display:flex;flex-direction:column;align-items:center;
+         justify-content:flex-start;padding:max(18px,env(safe-area-inset-top)) 18px 22px;overflow:auto}
+
+  .top{text-align:center;margin-top:6px}
+  .date-chip{display:inline-block;font:600 12px/1 var(--mono);letter-spacing:3px;color:var(--gold);
+             border:1px solid rgba(255,212,121,.45);padding:6px 12px;border-radius:99px;background:rgba(255,212,121,.08)}
+  h1{margin:14px 0 6px;font-size:clamp(28px,6vw,46px);letter-spacing:2px;
+     background:linear-gradient(100deg,#fff 10%,#ffd479 45%,#ff9db8 80%);
+     -webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 4px 18px rgba(255,140,170,.25))}
+  .sub{margin:0;color:#e9cfe0;font-size:13.5px}
+  .sub b{color:var(--gold);font-weight:600}
+
+  /* 倒计时 */
+  .count{margin:20px 0 4px;display:flex;gap:10px;align-items:stretch;justify-content:center;flex-wrap:wrap}
+  .unit{min-width:76px;padding:12px 10px 10px;border-radius:16px;text-align:center;
+        background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.13);
+        backdrop-filter:blur(8px);box-shadow:0 10px 30px rgba(0,0,0,.18)}
+  .unit .n{font:700 clamp(22px,5vw,32px)/1 var(--mono);color:#fff;letter-spacing:1px;
+           text-shadow:0 0 18px rgba(255,212,121,.35)}
+  .unit .l{margin-top:6px;font-size:11px;color:#d9b9cd;letter-spacing:2px}
+  .today{margin:16px 0 2px;font-size:clamp(20px,4.6vw,30px);font-weight:700;color:var(--gold);display:none}
+
+  /* 蛋糕 */
+  .cake-wrap{margin:26px 0 8px;position:relative;display:flex;flex-direction:column;align-items:center;min-height:150px}
+  .candle{width:10px;height:44px;border-radius:5px;
+          background:repeating-linear-gradient(45deg,#fff 0 4px,#ff8fb1 4px 8px);position:relative;margin-bottom:-2px}
+  .candle::before{content:"";position:absolute;left:50%;top:-16px;width:14px;height:20px;transform:translateX(-50%);
+                  background:radial-gradient(circle at 50% 65%,#fff5c2 0%,#ffbe55 45%,rgba(255,140,60,0) 72%);
+                  filter:blur(.4px);animation:flick .9s ease-in-out infinite alternate}
+  @keyframes flick{from{transform:translateX(-50%) scale(.92)}to{transform:translateX(-50%) scale(1.08)}}
+  .cake{display:flex;flex-direction:column-reverse;align-items:center;width:min(320px,74vw);transition:height .3s}
+  .layer{width:100%;height:24px;border-radius:10px;position:relative;margin-top:3px;
+         box-shadow:inset 0 -6px 0 rgba(0,0,0,.12), 0 6px 16px rgba(0,0,0,.18);
+         transform-origin:center;animation:drop .45s cubic-bezier(.2,1.5,.4,1)}
+  .layer::after{content:"";position:absolute;left:6%;right:6%;top:-5px;height:9px;border-radius:99px;
+                background:inherit;filter:brightness(1.12)}
+  @keyframes drop{from{transform:translateY(-16px) scaleX(.92);opacity:0}to{transform:none;opacity:1}}
+  .plate{width:min(390px,86vw);height:14px;border-radius:50%;margin-top:6px;
+         background:linear-gradient(180deg,#ffe9d0,#e7b98f);box-shadow:0 16px 30px rgba(0,0,0,.35)}
+  .cake-note{margin-top:12px;font-size:13px;color:#f0d7c4}
+  .cake-note b{color:var(--gold);font-size:17px;font-family:var(--mono)}
+
+  /* 按钮 */
+  .actions{display:flex;gap:12px;margin-top:16px;flex-wrap:wrap;justify-content:center}
+  button{font:inherit;cursor:pointer;border:0;border-radius:14px;padding:13px 24px;font-weight:700;letter-spacing:1px;
+         transition:transform .15s ease, box-shadow .2s ease}
+  button:active{transform:translateY(1px) scale(.99)}
+  .primary{background:linear-gradient(120deg,#ff9db8,#ffd479);color:#3a1220;
+           box-shadow:0 12px 30px rgba(255,140,170,.35)}
+  .primary:hover{box-shadow:0 16px 38px rgba(255,160,180,.45)}
+  .ghost{background:rgba(255,255,255,.08);color:var(--cream);border:1px solid rgba(255,255,255,.2)}
+  .ghost:hover{background:rgba(255,255,255,.14)}
+
+  /* 弹幕 */
+  #danmaku{position:fixed;inset:0;pointer-events:none;z-index:3;overflow:hidden}
+  .dm{position:absolute;white-space:nowrap;font-size:clamp(14px,2.2vw,17px);font-weight:600;
+      color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.45);will-change:transform;
+      animation-name:fly;animation-timing-function:linear;animation-fill-mode:forwards}
+  .dm i{font-style:normal;color:var(--gold);margin-right:6px;font-weight:700}
+  @keyframes fly{from{transform:translateX(6vw)}to{transform:translateX(calc(-100vw - 100%))}}
+
+  /* 弹窗 */
+  .mask{position:fixed;inset:0;background:rgba(10,4,12,.62);backdrop-filter:blur(6px);z-index:20;
+        display:none;align-items:center;justify-content:center;padding:20px}
+  .mask.on{display:flex}
+  .sheet{width:100%;max-width:430px;background:linear-gradient(180deg,#2a1626,#221020);
+         border:1px solid rgba(255,212,121,.25);border-radius:20px;padding:22px 20px 18px;
+         box-shadow:0 30px 80px rgba(0,0,0,.5);animation:pop .22s ease}
+  @keyframes pop{from{transform:translateY(12px) scale(.98);opacity:0}to{transform:none;opacity:1}}
+  .sheet h3{margin:0 0 4px;font-size:18px}
+  .sheet p.tip{margin:0 0 14px;color:#c9a9bd;font-size:12.5px}
+  .field{margin-bottom:12px}
+  .field label{display:block;font-size:12px;color:#d9b9cd;margin-bottom:6px;letter-spacing:1px}
+  input,textarea{width:100%;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);
+        border-radius:12px;padding:11px 13px;color:#fff;font:inherit;outline:none;resize:none}
+  input:focus,textarea:focus{border-color:rgba(255,212,121,.6)}
+  textarea{min-height:84px}
+  .sheet .row{display:flex;gap:10px;margin-top:6px}
+  .sheet .row button{flex:1;padding:12px 0}
+  .toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);z-index:30;opacity:0;
+         background:rgba(30,14,26,.92);border:1px solid rgba(255,212,121,.35);color:#fff;
+         padding:10px 18px;border-radius:99px;font-size:13px;transition:.25s;pointer-events:none}
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+
+  @media (max-width:520px){
+    .unit{min-width:64px;padding:10px 6px}
+    .cake-wrap{margin-top:18px}
+  }
+</style>
+</head>
+<body>
+<div class="bokeh" id="bokeh"></div>
+<div id="danmaku"></div>
+
+<div class="stage">
+  <div class="top">
+    <div class="date-chip">12 · 28</div>
+    <h1>卢辰奚 生日快乐</h1>
+    <p class="sub">2010 年出生 · 2026 年 <b>16 岁</b>生日 · 每一条祝福都是一层蛋糕</p>
+  </div>
+
+  <div class="count" id="count">
+    <div class="unit"><div class="n" id="d">--</div><div class="l">天</div></div>
+    <div class="unit"><div class="n" id="h">--</div><div class="l">时</div></div>
+    <div class="unit"><div class="n" id="m">--</div><div class="l">分</div></div>
+    <div class="unit"><div class="n" id="s">--</div><div class="l">秒</div></div>
+  </div>
+  <div class="today" id="today">🎂 今天生日，生日快乐！</div>
+
+  <div class="cake-wrap">
+    <div class="candle"></div>
+    <div class="cake" id="cake"></div>
+    <div class="plate"></div>
+    <div class="cake-note">已经堆了 <b id="layers">0</b> 层祝福 · 每送出一条就多一层</div>
+  </div>
+
+  <div class="actions">
+    <button class="primary" id="sendBtn">送出祝福 · 加一层</button>
+    <button class="ghost" id="refreshBtn">刷新弹幕</button>
+  </div>
+</div>
+
+<div class="mask" id="mask">
+  <div class="sheet">
+    <h3>给卢辰奚的生日祝福</h3>
+    <p class="tip">写上名字和想说的话；祝福语留空就随机送一句。</p>
+    <div class="field">
+      <label>你的名字</label>
+      <input id="fName" maxlength="12" placeholder="匿名同学">
+    </div>
+    <div class="field">
+      <label>祝福语</label>
+      <textarea id="fText" maxlength="60" placeholder="生日快乐！新的一岁万事顺意～"></textarea>
+    </div>
+    <div class="row">
+      <button class="ghost" id="cancelBtn">再想想</button>
+      <button class="primary" id="okBtn">送出去</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  /* ---------- 背景光点 ---------- */
+  const bokeh = document.getElementById("bokeh");
+  for (let i = 0; i < 14; i++) {
+    const s = 20 + Math.random() * 90;
+    const el = document.createElement("i");
+    el.style.cssText = `width:${s}px;height:${s}px;left:${Math.random() * 100}%;top:${Math.random() * 100}%;
+      animation-duration:${12 + Math.random() * 12}s;animation-delay:${-Math.random() * 10}s`;
+    bokeh.appendChild(el);
+  }
+
+  /* ---------- 倒计时 ---------- */
+  const TARGET = new Date("2026-12-28T00:00:00+08:00").getTime();
+  const $d = document.getElementById("d"), $h = document.getElementById("h");
+  const $m = document.getElementById("m"), $s = document.getElementById("s");
+  const $today = document.getElementById("today");
+  const $count = document.getElementById("count");
+
+  function pad(n) { return String(n).padStart(2, "0"); }
+
+  function tick() {
+    const left = TARGET - Date.now();
+    if (left <= 0) {
+      $count.style.display = "none";
+      $today.style.display = "block";
+      return;
+    }
+    const sec = Math.floor(left / 1000);
+    $d.textContent = Math.floor(sec / 86400);
+    $h.textContent = pad(Math.floor(sec % 86400 / 3600));
+    $m.textContent = pad(Math.floor(sec % 3600 / 60));
+    $s.textContent = pad(sec % 60);
+    requestAnimationFrame(() => setTimeout(tick, 1000 - (Date.now() % 1000)));
+  }
+  tick();
+
+  /* ---------- 蛋糕 ---------- */
+  const COLORS = [
+    ["#ffd0dd", "#ffb3c9"], ["#ffe6b8", "#ffd479"], ["#c9f0e2", "#9ee3cb"],
+    ["#d9d0ff", "#c0b2ff"], ["#ffd9c2", "#ffb894"], ["#e8f3b8", "#d2e788"],
+  ];
+  const cake = document.getElementById("cake");
+  const layersEl = document.getElementById("layers");
+
+  function renderCake(total) {
+    layersEl.textContent = total;
+    const show = Math.min(total, 9);
+    cake.innerHTML = "";
+    for (let i = 0; i < show; i++) {
+      const c = COLORS[i % COLORS.length];
+      const el = document.createElement("div");
+      el.className = "layer";
+      const w = 100 - i * 3.2;
+      el.style.cssText = `width:${w}%;background:linear-gradient(180deg,${c[0]},${c[1]});animation-delay:${i * 30}ms`;
+      cake.appendChild(el);
+    }
+    if (total > show) {
+      const more = document.createElement("div");
+      more.className = "layer";
+      more.style.cssText = "width:60%;background:linear-gradient(180deg,#ffe0ee,#ffc0d6);display:flex;align-items:center;justify-content:center;font-size:11px;color:#7a2a3c;font-weight:700";
+      more.textContent = "+" + (total - show);
+      cake.appendChild(more);
+    }
+  }
+
+  /* ---------- 弹幕 ---------- */
+  const dm = document.getElementById("danmaku");
+  let lanes = 0;
+
+  function shoot(text, name) {
+    const el = document.createElement("div");
+    el.className = "dm";
+    const top = 12 + Math.random() * 66;
+    const dur = 9 + Math.random() * 6;
+    el.style.top = top + "vh";
+    el.style.animationDuration = dur + "s";
+    el.style.opacity = 0.85 + Math.random() * 0.15;
+    el.innerHTML = (name ? "<i>@" + escapeHtml(name) + "</i>" : "") + escapeHtml(text);
+    dm.appendChild(el);
+    el.addEventListener("animationend", () => el.remove());
+    lanes++;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function shootWave(items, stagger = 160) {
+    items.forEach((it, i) => setTimeout(() => shoot(it.text, it.name), i * stagger));
+  }
+
+  /* ---------- 数据 ---------- */
+  const API = "/api/lcx";
+  let pool = [];
+  let poolAt = 0;
+
+  async function load() {
+    const r = await fetch(API + "?t=" + Date.now());
+    const data = await r.json();
+    if (!data || !data.ok) throw new Error((data && data.error) || "加载失败");
+    renderCake(data.total || 0);
+    pool = data.pool || [];
+    poolAt = Date.now();
+    const recent = (data.layers || []).slice(0, 6).map((x) => ({ name: x.name, text: x.text }));
+    const rand = pool.slice(0, 6).map((t) => ({ name: "", text: t }));
+    shootWave(recent.concat(rand), 220);
+    return data;
+  }
+
+  const toastEl = document.getElementById("toast");
+  let toastTimer = 0;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("on"), 2200);
+  }
+
+  /* ---------- 送出一层 ---------- */
+  const mask = document.getElementById("mask");
+  const fName = document.getElementById("fName");
+  const fText = document.getElementById("fText");
+
+  document.getElementById("sendBtn").onclick = () => {
+    mask.classList.add("on");
+    setTimeout(() => fName.focus(), 50);
+  };
+  document.getElementById("cancelBtn").onclick = () => mask.classList.remove("on");
+  mask.onclick = (e) => { if (e.target === mask) mask.classList.remove("on"); };
+
+  document.getElementById("okBtn").onclick = async () => {
+    const btn = document.getElementById("okBtn");
+    btn.disabled = true;
+    btn.textContent = "送出中…";
+    try {
+      const r = await fetch(API, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "send", name: fName.value, text: fText.value }),
+      });
+      const data = await r.json();
+      if (!data.ok) throw new Error(data.error || "送出失败");
+      mask.classList.remove("on");
+      fText.value = "";
+      renderCake(data.total);
+      shoot(data.layer.text, data.layer.name);
+      toast("祝福已送达 · 蛋糕多了一层");
+    } catch (e) {
+      toast(e.message || "网络不太好，再试一次");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "送出去";
+    }
+  };
+
+  /* ---------- 刷新弹幕 ---------- */
+  document.getElementById("refreshBtn").onclick = async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      await load();
+      const r = await fetch(API + "?action=danmaku&n=18&t=" + Date.now());
+      const data = await r.json();
+      if (data.ok) shootWave(data.items || [], 150);
+      toast("弹幕刷新了");
+    } catch (err) {
+      toast("刷新失败，稍后再试");
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  /* ---------- 环境弹幕 ---------- */
+  setInterval(() => {
+    if (document.hidden || !pool.length) return;
+    if (Date.now() - poolAt > 60000) { load().catch(() => {}); return; }
+    shoot(pool[Math.floor(Math.random() * pool.length)], "");
+  }, 4200);
+
+  load().catch(() => toast("加载失败，检查网络后刷新"));
+})();
+</script>
+</body>
+</html>
