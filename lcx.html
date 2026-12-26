@@ -816,6 +816,7 @@
 
     drawCake(t);
     drawDust(t);
+    updateDanmaku(dt);
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
@@ -850,7 +851,19 @@
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   const queue = [];
-  let pumping = 0;
+  const actives = [];
+
+  function updateDanmaku(dt) {
+    for (let i = actives.length - 1; i >= 0; i--) {
+      const a = actives[i];
+      a.x -= a.speed * dt / 1000;
+      a.el.style.transform = "translate3d(" + a.x.toFixed(1) + "px,0,0)";
+      if (a.x < -a.w - 24) {
+        a.el.remove();
+        actives.splice(i, 1);
+      }
+    }
+  }
 
   function pickLane(now) {
     let best = -1, bestAt = Infinity;
@@ -866,9 +879,11 @@
     if (idx < 0) { queue.push(item); return false; }
 
     const lane = LANES[idx];
+    const bandH = band.clientHeight || 140;
+    const laneY = Math.max(4, Math.round(lane.f * (bandH - 26)));
     const el = document.createElement("div");
     el.className = "dm" + (item.mine ? " mine" : "");
-    el.style.top = laneBusy[idx].y + "px";
+    el.style.top = laneY + "px";
     el.style.opacity = lane.alpha;
     el.innerHTML =
       (item.mine ? '<span class="you">你</span>' : (item.name ? "<i>@" + esc(item.name) + "</i>" : "")) +
@@ -876,22 +891,12 @@
     band.appendChild(el);
 
     const w = el.offsetWidth;
-    const W = band.clientWidth;
-    const dist = W + w + 24;
-    const dur = (dist / lane.speed) * 1000;
-
-    el.animate(
-      [
-        { transform: "translate3d(" + (W + 12) + "px,0,0)" },
-        { transform: "translate3d(" + (-w - 20) + "px,0,0)" },
-      ],
-      { duration: dur, easing: "linear", fill: "forwards" }
-    );
-    el.addEventListener("animationend", () => el.remove());
+    const W = band.clientWidth || band.offsetWidth || 360;
+    el.style.transform = "translate3d(" + (W + 12) + "px,0,0)";
+    actives.push({ el, x: W + 12, w, speed: lane.speed });
 
     // 尾巴完全入场 + 间距
     laneBusy[idx].at = now + ((w + 46) / lane.speed) * 1000;
-    setTimeout(() => el.remove(), dur + 600);
     return true;
   }
 
@@ -988,6 +993,7 @@
       await new Promise((r) => setTimeout(r, 220));
       band.innerHTML = "";
       queue.length = 0;
+      actives.length = 0;
       resetLanes();
 
       await load();
