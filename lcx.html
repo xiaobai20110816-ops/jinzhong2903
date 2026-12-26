@@ -104,6 +104,25 @@
     border:1px solid rgba(240,207,149,.25);padding:9px 18px;border-radius:99px;
     opacity:0;pointer-events:none;transition:opacity .4s;white-space:nowrap}
   .toast.on{opacity:1}
+
+  /* ---------- 海报预览弹窗 ---------- */
+  .pmask{position:fixed;inset:0;z-index:50;display:none;background:rgba(6,4,11,.88);
+    backdrop-filter:blur(10px);overflow-y:auto;padding:max(22px,env(safe-area-inset-top)) 16px max(28px,env(safe-area-inset-bottom))}
+  .pmask.on{display:block}
+  .pbox{max-width:380px;margin:0 auto}
+  .ptop{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .ptitle{font-size:15px;letter-spacing:.3em;color:var(--ivory)}
+  .pclose{font-size:12px;letter-spacing:.16em;color:var(--lav);padding:6px 0}
+  .pview{position:relative;width:100%;border-radius:14px;overflow:hidden;
+    box-shadow:0 26px 70px rgba(0,0,0,.65), 0 0 0 1px rgba(240,207,149,.14);
+    background:#1a1128}
+  .pview img{display:block;width:100%;height:auto}
+  .pthemes{display:flex;gap:8px;justify-content:center;margin-top:16px}
+  .pchip{padding:8px 13px;font-size:12px;letter-spacing:.12em;text-indent:0;border-radius:99px;
+    color:rgba(178,162,198,.8);border:1px solid rgba(162,145,181,.25);background:rgba(255,255,255,.03)}
+  .pchip.on{color:var(--gold);border-color:rgba(240,207,149,.6);background:rgba(240,207,149,.08)}
+  .pactions{display:flex;align-items:center;justify-content:space-between;margin-top:16px;gap:14px}
+  .ptip{margin-top:12px;text-align:center;font-size:10.5px;letter-spacing:.18em;color:var(--lav-dim)}
 </style>
 </head>
 <body>
@@ -162,6 +181,26 @@
   </div>
 </div>
 <div class="toast" id="toast"></div>
+
+<div class="pmask" id="posterMask">
+  <div class="pbox">
+    <div class="ptop">
+      <div class="ptitle">生辰纪念海报</div>
+      <button class="pclose" id="posterClose">关闭</button>
+    </div>
+    <div class="pview"><img id="posterImg" alt="生辰纪念海报"></div>
+    <div class="pthemes">
+      <button class="pchip on" data-theme="gold">暗夜鎏金</button>
+      <button class="pchip" data-theme="vinyl">黑胶红调</button>
+      <button class="pchip" data-theme="letter">奶油信笺</button>
+    </div>
+    <div class="pactions">
+      <button class="btn-text" id="quoteBtn">换句文案</button>
+      <button class="btn-main" id="savePosterBtn">保存海报</button>
+    </div>
+    <div class="ptip">也可以直接长按海报保存图片</div>
+  </div>
+</div>
 
 <script src="assets/js/vendor/three.min.js"></script>
 <script>
@@ -222,7 +261,7 @@
 
   const S = { total: 0, tiersShown: 1, scale: 1, targetScale: 1, centerY: 1.3, targetCenterY: 1.3, tilt: 0.36, targetTilt: 0.36, rotVel: 0, autoSpin: true };
 
-  let scene, camera, cakeGroup, tiers = [], topper, candleLight, flames = [], confetti = [];
+  let scene, camera, cakeGroup, tiers = [], topper, candleLight, flames = [], confetti = [], groundMesh = null;
 
   function buildScene() {
     if (!renderer || !window.THREE) return false;
@@ -351,6 +390,7 @@
       new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shc), transparent: true, depthWrite: false }));
     ground.rotation.x = -Math.PI / 2; ground.position.y = -0.002;
     scene.add(ground);
+    groundMesh = ground;
 
     // 几何工具
     const dollopGeo = new THREE.SphereGeometry(1, 14, 10);
@@ -861,7 +901,7 @@
   };
 
   /* ================= 存为海报 ================= */
-  const QR_SRC = "/assets/img/lcx-qr.png";
+  const QR_SRC = "assets/img/lcx-qr.png";
   let qrImg = null;
   (() => { const im = new Image(); im.onload = () => { qrImg = im; }; im.src = QR_SRC; })();
   function roundRect(g, x, y, w, h, r) {
@@ -871,72 +911,370 @@
     g.arcTo(x, y, x + w, y, r); g.closePath();
   }
 
-  $("posterBtn").onclick = async () => {
-    const btn = $("posterBtn");
-    btn.disabled = true;
-    try {
-      if (document.fonts && document.fonts.ready) await document.fonts.ready;
-      if (built) renderer.render(scene, camera);
-      const W = 1080, H = 1440;
-      const c = document.createElement("canvas"); c.width = W; c.height = H;
-      const g = c.getContext("2d");
-      const bg = g.createRadialGradient(W / 2, H * .5, 60, W / 2, H * .5, 960);
-      bg.addColorStop(0, "#2b1740"); bg.addColorStop(.55, "#140c22"); bg.addColorStop(1, "#0a0713");
-      g.fillStyle = bg; g.fillRect(0, 0, W, H);
-      const glow = g.createRadialGradient(W / 2, H * .53, 20, W / 2, H * .53, 480);
-      glow.addColorStop(0, "rgba(255,175,110,.16)"); glow.addColorStop(1, "rgba(255,175,110,0)");
-      g.fillStyle = glow; g.fillRect(0, 0, W, H);
+  const SERIF_P = '"SJkebenyasong","Songti SC","STSong","SimSun",serif';
+  const NUM_P = 'Georgia,"Times New Roman",serif';
+  const QUOTES = [
+    "少年不惧岁月长，彼方尚有荣光在",
+    "一岁一礼，一寸欢喜；十六而志，未来可期",
+    "且将新火试新茶，诗酒趁年华",
+    "愿你一路有歌，有灯，有温柔的归途",
+    "愿以诚挚之心，领岁月之教诲",
+    "十六岁这一年，所有的美好都算数",
+    "愿你所行皆坦途，所遇皆温柔",
+  ];
+  let posterTheme = "gold", posterQuoteIdx = 0;
 
-      g.textAlign = "center";
-      g.fillStyle = "rgba(240,207,149,.6)";
-      g.font = "400 32px " + SERIF_STR();
-      g.fillText("—  12.28  —", W / 2, 195);
-
-      const tg = g.createLinearGradient(W * .2, 0, W * .8, 0);
-      tg.addColorStop(0, "#fffaf0"); tg.addColorStop(.5, "#f6dcb0"); tg.addColorStop(1, "#e5bd7e");
-      g.fillStyle = tg;
-      g.font = "400 78px " + SERIF_STR();
-      g.fillText("卢辰奚 生日快乐", W / 2, 310);
-
-      g.fillStyle = "rgba(210,190,220,.85)";
-      g.font = "400 32px " + SERIF_STR();
-      g.fillText("十六岁 · 每一条祝福都是一层蛋糕", W / 2, 380);
-
-      if (built) {
-        const scale = Math.min(980 / canvas.width, 780 / canvas.height);
-        const dw = canvas.width * scale, dh = canvas.height * scale;
-        g.drawImage(canvas, (W - dw) / 2, 430 + (780 - dh) / 2, dw, dh);
+  let grainCanvas = null;
+  function getGrainPattern(g) {
+    if (!grainCanvas) {
+      grainCanvas = document.createElement("canvas");
+      grainCanvas.width = grainCanvas.height = 160;
+      const c = grainCanvas.getContext("2d");
+      const im = c.createImageData(160, 160);
+      for (let i = 0; i < im.data.length; i += 4) {
+        const v = Math.random() * 255;
+        im.data[i] = im.data[i + 1] = im.data[i + 2] = v;
+        im.data[i + 3] = 255;
       }
-
-      g.fillStyle = "#f0cf95";
-      g.font = "400 40px " + SERIF_STR();
-      g.fillText("已经堆了 " + S.total + " 层祝福", W / 2, 1265);
-
-      const qs = 128, qx = 76, qy = H - 66 - qs;
-      g.fillStyle = "#fffdf8";
-      roundRect(g, qx - 8, qy - 8, qs + 16, qs + 16, 12); g.fill();
-      if (qrImg) g.drawImage(qrImg, qx, qy, qs, qs);
-      g.textAlign = "left";
-      g.fillStyle = "rgba(210,190,220,.85)";
-      g.font = "400 24px " + SERIF_STR();
-      g.fillText("扫码送祝福", qx + qs + 26, qy + 56);
-      g.font = "400 20px ui-monospace, monospace";
-      g.fillText("jinzhong2903.me/lcx", qx + qs + 26, qy + 94);
-
-      const blob = await new Promise((res) => c.toBlob(res, "image/png"));
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url; a.download = "lcx-poster.png";
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-      toast("海报已生成");
-    } catch (e) {
-      toast("生成失败，稍后再试");
-    } finally {
-      btn.disabled = false;
+      c.putImageData(im, 0, 0);
     }
+    return g.createPattern(grainCanvas, "repeat");
+  }
+
+  /* 把当前 3D 蛋糕高清重绘到独立快照，用完恢复原画布 */
+  let cakeShot = null;
+  function renderCakeSnapshot() {
+    if (!built) return null;
+    const SW = 1200, SH = 940;
+    const hadGround = groundMesh ? groundMesh.visible : false;
+    try {
+      renderer.setPixelRatio(1);
+      renderer.setSize(SW, SH, false);
+      camera.aspect = SW / SH;
+      camera.updateProjectionMatrix();
+
+      const vc = Math.max(1, Math.min(S.total, 4));
+      tiers.forEach((g, i) => {
+        const v = i < vc ? 1 : 0;
+        g.userData.cur = v; g.visible = i < vc;
+        g.scale.set(v || 0.001, v || 0.001, v || 0.001);
+        g.position.y = tierBaseY(i);
+      });
+      const topY = tierBaseY(vc - 1) + tiers[vc - 1].userData.H;
+      topper.position.y = topY;
+      if (groundMesh) groundMesh.visible = false;
+      const sc = fitScale(topY, camera.aspect);
+      cakeGroup.scale.setScalar(sc);
+      const localMid = (topY + 0.85) / 2;
+      const cy = localMid * sc, d2 = 7.9;
+      camera.position.set(0, cy + Math.sin(S.tilt) * d2, Math.cos(S.tilt) * d2);
+      camera.lookAt(0, cy, 0);
+      renderer.render(scene, camera);
+
+      cakeShot = document.createElement("canvas");
+      cakeShot.width = SW; cakeShot.height = SH;
+      cakeShot.getContext("2d").drawImage(canvas, 0, 0);
+      return cakeShot;
+    } finally {
+      if (groundMesh) groundMesh.visible = hadGround;
+      renderer.setPixelRatio(DPR);
+      sizeGL();
+      cakeGroup.scale.setScalar(S.scale);
+      const topY2 = tierBaseY(Math.max(0, Math.min(S.tiersShown, 4) - 1)) + tiers[Math.max(0, Math.min(S.tiersShown, 4) - 1)].userData.H;
+      const localMid2 = (topY2 + 0.85) / 2;
+      const cy2 = localMid2 * S.scale, d2b = 7.9;
+      camera.position.set(0, cy2 + Math.sin(S.tilt) * d2b, Math.cos(S.tilt) * d2b);
+      camera.lookAt(0, cy2, 0);
+      renderer.render(scene, camera);
+      prevT = performance.now();
+    }
+  }
+
+  function drawVinyl(g, cx, cy, r, discColor, labelColor, grooveColor, lightMode) {
+    g.save();
+    const dg = g.createRadialGradient(cx - r * .3, cy - r * .3, r * .1, cx, cy, r);
+    dg.addColorStop(0, lightMode ? "#f3e7d2" : "#2a2233");
+    dg.addColorStop(.45, discColor);
+    dg.addColorStop(1, lightMode ? "#dccbb0" : "#0c0812");
+    g.fillStyle = dg;
+    g.beginPath(); g.arc(cx, cy, r, 0, 6.2832); g.fill();
+
+    for (let i = 0; i < 38; i++) {
+      const rr = r * (0.38 + i * 0.0152);
+      g.strokeStyle = grooveColor;
+      g.lineWidth = i % 6 === 0 ? 2 : 1;
+      g.beginPath(); g.arc(cx, cy, rr, 0, 6.2832); g.stroke();
+    }
+    // 唱片高光弧
+    g.strokeStyle = lightMode ? "rgba(255,255,255,.55)" : "rgba(255,255,255,.09)";
+    g.lineWidth = r * 0.09;
+    g.beginPath(); g.arc(cx, cy, r * 0.72, -Math.PI * 0.82, -Math.PI * 0.42); g.stroke();
+    g.lineWidth = r * 0.05;
+    g.beginPath(); g.arc(cx, cy, r * 0.8, Math.PI * 0.2, Math.PI * 0.52); g.stroke();
+
+    // 外圈主题色封边，让唱片轮廓清晰
+    g.strokeStyle = labelColor;
+    g.globalAlpha = 0.75; g.lineWidth = 3;
+    g.beginPath(); g.arc(cx, cy, r - 2, 0, 6.2832); g.stroke();
+    g.globalAlpha = 0.32; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(cx, cy, r - 11, 0, 6.2832); g.stroke();
+    g.restore();
+  }
+
+  function drawBarcode(g, x, y, w, h, color) {
+    g.save(); g.fillStyle = color;
+    let cx = x, seed = 122816;
+    while (cx < x + w - 2) {
+      seed = (seed * 9301 + 49297) % 233280;
+      const bw = 1.4 + (seed / 233280) * 4.2;
+      if ((seed % 7) > 1) g.fillRect(cx, y, Math.min(bw, x + w - cx), h);
+      cx += bw + 2.2;
+    }
+    g.restore();
+  }
+
+  function ticketCard(g, x, y, w, h, fill, notchBg) {
+    g.save();
+    roundRect(g, x, y, w, h, 20);
+    g.shadowColor = "rgba(0,0,0,.22)"; g.shadowBlur = 24; g.shadowOffsetY = 8;
+    g.fillStyle = fill; g.fill();
+    g.shadowColor = "transparent"; g.shadowBlur = 0; g.shadowOffsetY = 0;
+    // 左右半圆缺口
+    g.fillStyle = notchBg;
+    g.beginPath(); g.arc(x, y + h * 0.56, 14, 0, 6.2832); g.fill();
+    g.beginPath(); g.arc(x + w, y + h * 0.56, 14, 0, 6.2832); g.fill();
+    g.restore();
+  }
+
+  function drawTracked(g, text, cx, y, tracking, font, color) {
+    g.save();
+    g.font = font; g.fillStyle = color;
+    g.textAlign = "left"; g.textBaseline = "alphabetic";
+    const chars = Array.from(text);
+    let total = 0;
+    const widths = chars.map((ch) => { const w = g.measureText(ch).width; total += w; return w; });
+    total += tracking * Math.max(0, chars.length - 1);
+    let x = cx - total / 2;
+    chars.forEach((ch, i) => { g.fillText(ch, x, y); x += widths[i] + tracking; });
+    g.restore();
+  }
+
+  const THEMES = {
+    gold: {
+      name: "暗夜鎏金",
+      bgTop: "#1d1030", bgMid: "#140b22", bgBot: "#0a0612",
+      glow: "rgba(255,182,102,.24)", glowEnd: "rgba(255,182,102,0)",
+      accent: "#f0cf95", accent2: "#e0ae64",
+      titleA: "#fffaf0", titleB: "#f0cf95", titleC: "#dba65b",
+      stripBg: "#eccb8e", stripText: "#2b1524",
+      ink: "#f6ecda", subInk: "rgba(214,195,222,.8)", dimInk: "rgba(240,207,149,.6)",
+      frame: "rgba(240,207,149,.26)",
+      disc: "#2b1b40", label: "#e8c27a", groove: "rgba(240,207,149,.15)",
+      cardBg: "#f7efe2", cardInk: "#3a2135", cardSub: "rgba(58,33,53,.68)", notch: "#0f091b",
+      grainAlpha: 0.055,
+    },
+    vinyl: {
+      name: "黑胶红调",
+      bgTop: "#3a1018", bgMid: "#1e0e14", bgBot: "#11090c",
+      glow: "rgba(224,40,48,.26)", glowEnd: "rgba(224,40,48,0)",
+      accent: "#ff4d4d", accent2: "#e02020",
+      titleA: "#fff7ec", titleB: "#ffe9d6", titleC: "#f5d5c4",
+      stripBg: "#d6232c", stripText: "#fff7ee",
+      ink: "#fff4e8", subInk: "rgba(245,214,206,.82)", dimInk: "rgba(255,166,166,.62)",
+      frame: "rgba(255,200,190,.22)",
+      disc: "#1d1015", label: "#d62831", groove: "rgba(255,196,186,.14)",
+      cardBg: "#f6eee2", cardInk: "#2b1719", cardSub: "rgba(43,23,25,.66)", notch: "#120a0d",
+      grainAlpha: 0.065,
+    },
+    letter: {
+      name: "奶油信笺",
+      bgTop: "#fffaf0", bgMid: "#f6eddd", bgBot: "#ede1cc",
+      glow: "rgba(255,255,255,.55)", glowEnd: "rgba(255,255,255,0)",
+      accent: "#c8434e", accent2: "#a8323e",
+      titleA: "#3a2520", titleB: "#3a2520", titleC: "#6b3b35",
+      stripBg: "#c8434e", stripText: "#fff8ee",
+      ink: "#3a2520", subInk: "rgba(58,37,32,.78)", dimInk: "rgba(200,67,78,.8)",
+      frame: "rgba(58,37,32,.2)",
+      disc: "#eadcc4", label: "#c8434e", groove: "rgba(58,37,32,.11)",
+      cardBg: "#fffdf8", cardInk: "#3a2520", cardSub: "rgba(58,37,32,.65)", notch: "#efe5d3",
+      grainAlpha: 0.05,
+    },
   };
-  function SERIF_STR() { return '"Songti SC","STSong","SimSun",serif'; }
+
+  function renderPoster(themeKey) {
+    posterTheme = themeKey || posterTheme;
+    const T = THEMES[posterTheme];
+    const W = 1080, H = 1440;
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const g = c.getContext("2d");
+
+    // 背景渐变 + 柔光
+    const bg = g.createLinearGradient(0, 0, W * .3, H);
+    bg.addColorStop(0, T.bgTop); bg.addColorStop(.5, T.bgMid); bg.addColorStop(1, T.bgBot);
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+
+    const glow = g.createRadialGradient(W * .5, 790, 40, W * .5, 790, 620);
+    glow.addColorStop(0, T.glow); glow.addColorStop(1, T.glowEnd);
+    g.fillStyle = glow; g.fillRect(0, 0, W, H);
+
+    // 星点/纸屑点
+    for (let i = 0; i < 55; i++) {
+      g.fillStyle = T.frame;
+      g.beginPath(); g.arc(Math.random() * W, Math.random() * H, 1 + Math.random() * 2, 0, 6.2832); g.fill();
+    }
+
+    // 黑胶唱片底（托在蛋糕身后，像一轮唱片月亮）
+    drawVinyl(g, W / 2, 716, 336, T.disc, T.label, T.groove, posterTheme === "letter");
+
+    // 细线画框
+    g.strokeStyle = T.frame; g.lineWidth = 2;
+    g.strokeRect(42, 42, W - 84, H - 84);
+    // 四角小十字
+    const cross = (x, y) => {
+      g.beginPath(); g.moveTo(x - 9, y); g.lineTo(x + 9, y); g.moveTo(x, y - 9); g.lineTo(x, y + 9); g.stroke();
+    };
+    cross(42, 42); cross(W - 42, 42); cross(42, H - 42); cross(W - 42, H - 42);
+
+    // 顶部刊头
+    g.font = "600 22px ui-monospace, monospace";
+    g.fillStyle = T.dimInk;
+    g.textAlign = "left"; g.fillText("BIRTHDAY  ARCHIVE", 86, 98);
+    g.textAlign = "right"; g.fillText("NO. 1228", W - 86, 98);
+    g.strokeStyle = T.frame; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(86, 118); g.lineTo(W - 86, 118); g.stroke();
+
+    // 眉题 + 主标题
+    drawTracked(g, "十二月二十八日 · 生辰纪念", W / 2, 166, 5, "400 24px " + SERIF_P, T.dimInk);
+    drawTracked(g, "卢辰奚", W / 2, 274, 16, "400 108px " + SERIF_P, T.ink);
+    g.save();
+    const tg = g.createLinearGradient(W * .28, 180, W * .72, 278);
+    tg.addColorStop(0, T.titleA); tg.addColorStop(.5, T.titleB); tg.addColorStop(1, T.titleC);
+    g.globalAlpha = posterTheme === "letter" ? 0 : 1;
+    drawTracked(g, "卢辰奚", W / 2, 274, 16, "400 108px " + SERIF_P, tg);
+    g.restore();
+
+    // 高亮色块「生日快乐 · 十六岁」
+    g.font = "600 34px " + SERIF_P;
+    const label = "生日快乐 · 十六岁";
+    const tw = g.measureText(label).width + 64;
+    roundRect(g, (W - tw) / 2, 304, tw, 62, 8);
+    g.fillStyle = T.stripBg; g.fill();
+    drawTracked(g, label, W / 2, 347, 5, "600 32px " + SERIF_P, T.stripText);
+
+    // 蛋糕高清快照
+    const shotC = renderCakeSnapshot();
+    if (shotC) {
+      const bw = 990, bh = 688;
+      const s = Math.min(bw / shotC.width, bh / shotC.height);
+      const dw = shotC.width * s, dh = shotC.height * s;
+      g.drawImage(shotC, (W - dw) / 2, 372 + (bh - dh) / 2, dw, dh);
+    }
+
+    // 年报三栏数据格
+    g.strokeStyle = T.frame; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(96, 1078); g.lineTo(W - 96, 1078); g.stroke();
+    const colX = [W * 0.185, W * 0.5, W * 0.815];
+    const stats = [
+      [String(S.total), "层祝福已叠起", 52],
+      ["16", "支蜡烛点亮", 52],
+      ["12.28", "生辰纪念日", 44],
+    ];
+    stats.forEach(([num, lab, fs], i) => {
+      g.textAlign = "center";
+      g.fillStyle = i === 0 ? T.accent : T.ink;
+      g.font = "italic 700 " + fs + "px " + NUM_P;
+      if (i === 2) g.font = "700 " + fs + "px " + NUM_P;
+      g.fillText(num, colX[i], 1138);
+      drawTracked(g, lab, colX[i], 1174, 3, "400 21px " + SERIF_P, T.subInk);
+    });
+    g.beginPath();
+    g.moveTo(W * 0.343, 1100); g.lineTo(W * 0.343, 1174);
+    g.moveTo(W * 0.657, 1100); g.lineTo(W * 0.657, 1174);
+    g.stroke();
+
+    // 诗意文案
+    drawTracked(g, "「 " + QUOTES[posterQuoteIdx % QUOTES.length] + " 」", W / 2, 1226, 2.5, "400 25px " + SERIF_P, T.ink);
+
+    // 票据票根卡片
+    const cx = 84, cy = 1256, cw = W - 168, chh = 112;
+    ticketCard(g, cx, cy, cw, chh, T.cardBg, T.notch);
+    // 虚线分隔
+    g.save();
+    g.setLineDash([6, 6]); g.strokeStyle = T.cardSub; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(cx + 300, cy + 14); g.lineTo(cx + 300, cy + chh - 14); g.stroke();
+    g.restore();
+
+    // 二维码
+    const qs = 84, qx = cx + 22, qy = cy + 14;
+    g.fillStyle = "#ffffff";
+    roundRect(g, qx - 6, qy - 6, qs + 12, qs + 12, 8); g.fill();
+    if (qrImg) g.drawImage(qrImg, qx, qy, qs, qs);
+
+    g.textAlign = "left";
+    g.fillStyle = T.cardInk;
+    g.font = "600 27px " + SERIF_P;
+    g.fillText("扫码送一句生日祝福", cx + 326, cy + 48);
+    g.fillStyle = T.cardSub;
+    g.font = "400 21px ui-monospace, monospace";
+    g.fillText("jinzhong2903.me/lcx", cx + 326, cy + 86);
+
+    drawBarcode(g, cx + cw - 168, cy + 28, 138, 62, T.cardInk);
+
+    // 纸张噪点
+    g.save(); g.globalAlpha = T.grainAlpha; g.fillStyle = getGrainPattern(g);
+    g.fillRect(0, 0, W, H); g.restore();
+
+    return c.toDataURL("image/png");
+  }
+
+  let posterBusy = false;
+  function refreshPosterImage() {
+    if (posterBusy) return;
+    posterBusy = true;
+    requestAnimationFrame(() => {
+      try {
+        $("posterImg").src = renderPoster(posterTheme);
+      } catch (e) {
+        toast("海报生成失败，稍后再试");
+      } finally {
+        posterBusy = false;
+      }
+    });
+  }
+
+  $("posterBtn").onclick = async () => {
+    posterQuoteIdx = (posterQuoteIdx + 1) % QUOTES.length;
+    $("posterMask").classList.add("on");
+    document.body.style.overflow = "hidden";
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    refreshPosterImage();
+  };
+  const closePoster = () => {
+    $("posterMask").classList.remove("on");
+    document.body.style.overflow = "";
+  };
+  $("posterClose").onclick = closePoster;
+  $("posterMask").addEventListener("click", (e) => { if (e.target === $("posterMask")) closePoster(); });
+  document.querySelectorAll(".pchip").forEach((b) => {
+    b.onclick = () => {
+      document.querySelectorAll(".pchip").forEach((x) => x.classList.remove("on"));
+      b.classList.add("on");
+      posterTheme = b.dataset.theme;
+      refreshPosterImage();
+    };
+  });
+  $("quoteBtn").onclick = () => {
+    posterQuoteIdx = (posterQuoteIdx + 1) % QUOTES.length;
+    refreshPosterImage();
+  };
+  $("savePosterBtn").onclick = () => {
+    const src = $("posterImg").src;
+    if (!src) return;
+    const a = document.createElement("a");
+    a.href = src; a.download = "卢辰奚-生辰海报-" + posterTheme + ".png";
+    document.body.appendChild(a); a.click(); a.remove();
+    toast("海报已保存");
+  };
 
   const initHash = new URLSearchParams(location.hash.slice(1));
   const rotParam = parseFloat(initHash.get("rot"));
