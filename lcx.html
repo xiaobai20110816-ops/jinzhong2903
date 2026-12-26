@@ -331,10 +331,10 @@
   let CW = 0, CH = 0;
 
   const TIERS = [
-    { rx: 140, h: 92, top: "#f7d2b2", bot: "#cf976c", cream: "#fdf2e3", cream2: "#f2ddc2" },
-    { rx: 122, h: 82, top: "#ffd6e0", bot: "#df9bb0", cream: "#fdf4ef", cream2: "#f8dde4" },
-    { rx: 106, h: 72, top: "#f9dcbd", bot: "#d7a57c", cream: "#fdf5e9", cream2: "#f6e2c9" },
-    { rx: 92,  h: 62, top: "#ffe1cd", bot: "#e2a982", cream: "#fdf7ef", cream2: "#fbe4d2" },
+    { rx: 132, h: 96, top: "#f9dcc2", bot: "#d9a87e", cream: "#fffaf2", cream2: "#f6e6d2" },
+    { rx: 116, h: 84, top: "#ffe0e6", bot: "#e7a8b8", cream: "#fffaf6", cream2: "#fbe4e9" },
+    { rx: 101, h: 74, top: "#fbe2c8", bot: "#dcae88", cream: "#fffbf4", cream2: "#f8e8d4" },
+    { rx: 88,  h: 64, top: "#ffe7d6", bot: "#e5b492", cream: "#fffcf6", cream2: "#fcebdc" },
   ];
 
   const state = {
@@ -385,7 +385,7 @@
     for (let i = 0; i < n; i++) {
       const d = TIERS[i];
       sum += d.h;
-      if (i > 0) ov += d.rx * 0.22 * 0.55;
+      if (i > 0) ov += d.rx * 0.145 * 0.55;
     }
     const need = Math.round(sum - ov + 104);
     cv.style.height = Math.max(228, need) + "px";
@@ -423,7 +423,7 @@
     const baseY = CH - 30;
 
     /* --- 盘子 --- */
-    const plateRx = 152, plateRy = 14;
+    const plateRx = 146, plateRy = 12;
     ctx.save();
     // 影子
     const sh = ctx.createRadialGradient(cx, baseY + 22, 10, cx, baseY + 22, plateRx * 1.05);
@@ -469,7 +469,7 @@
       const tr = tiers[i];
       const def = tr.def;
       const rx = def.rx;
-      const ry = rx * 0.22;
+      const ry = rx * 0.145;
       const grow = Math.min(1, (t - tr.appear) / 460);
       const k = easeOutBack(Math.min(1, grow));
       const h = def.h * Math.max(0.001, k);
@@ -511,11 +511,11 @@
 
       // 侧向打光：左侧提亮、右侧压暗，圆柱感
       const lg = ctx.createLinearGradient(cx - rx, 0, cx + rx, 0);
-      lg.addColorStop(0, "rgba(255,255,255,.30)");
-      lg.addColorStop(0.16, "rgba(255,255,255,.10)");
+      lg.addColorStop(0, "rgba(255,255,255,.22)");
+      lg.addColorStop(0.16, "rgba(255,255,255,.08)");
       lg.addColorStop(0.52, "rgba(255,255,255,0)");
-      lg.addColorStop(0.86, "rgba(70,38,26,.16)");
-      lg.addColorStop(1, "rgba(40,20,14,.34)");
+      lg.addColorStop(0.86, "rgba(70,38,26,.12)");
+      lg.addColorStop(1, "rgba(40,20,14,.22)");
       ctx.fillStyle = lg;
       ctx.fill();
 
@@ -537,6 +537,13 @@
       ell(cx, yTop, rx, ry);
       ctx.fill();
 
+      // 奶油边厚度
+      ctx.beginPath();
+      ctx.ellipse(cx, yTop, rx, ry, 0, 0, Math.PI);
+      ctx.strokeStyle = "rgba(206,176,148,.32)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
       // 顶面柔光
       ctx.globalAlpha = 0.55;
       const hl = ctx.createRadialGradient(cx - rx * 0.34, yTop - ry * 0.5, 2, cx - rx * 0.2, yTop - ry * 0.3, rx * 0.7);
@@ -555,7 +562,7 @@
       tr.ry = ry;
       tr.hDrawn = h;
 
-      cursor = yTop + ry * 0.55;
+      cursor = yTop + ry * 0.95;
     }
 
     /* --- 顶层装饰 --- */
@@ -571,37 +578,37 @@
   }
 
   function drawDrips(cx, yTop, rx, ry, def, rot) {
-    const N = 18;
+    const N = 15;
     const items = [];
     for (let i = 0; i < N; i++) {
       const a = (i / N) * Math.PI * 2 + rot;
-      items.push({ a, s: Math.sin(a) });
+      items.push({ a, s: Math.sin(a), i });
     }
     items.sort((p, q) => p.s - q.s);
     for (const it of items) {
       const a = it.a;
-      const x = cx + Math.cos(a) * rx * 0.985;
-      const y = yTop + Math.sin(a) * ry * 0.92;
-      const depth = 0.55 + 0.45 * ((it.s + 1) / 2);
-      const w = (rx * 0.055 + 2.4) * depth;
-      const hgt = 9 * depth + Math.abs(Math.sin(a * 3)) * 5 * depth;
+      const x = cx + Math.cos(a) * rx * 0.99;
+      const y = yTop + Math.sin(a) * ry * 0.9;
+      const depth = 0.6 + 0.4 * ((it.s + 1) / 2);
+      const w = (2.6 + (it.i % 3)) * depth;
+      const hgt = (5 + ((it.i * 7) % 11)) * depth;
       ctx.save();
-      ctx.globalAlpha = 0.55 + 0.45 * depth;
+      ctx.globalAlpha = 0.6 + 0.4 * depth;
       const g = ctx.createLinearGradient(0, y, 0, y + hgt);
       g.addColorStop(0, def.cream);
       g.addColorStop(1, def.cream2);
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.moveTo(x - w, y);
-      ctx.quadraticCurveTo(x - w * 1.05, y + hgt * 0.75, x, y + hgt);
-      ctx.quadraticCurveTo(x + w * 1.05, y + hgt * 0.75, x + w, y);
+      ctx.quadraticCurveTo(x - w * 0.92, y + hgt, x, y + hgt);
+      ctx.quadraticCurveTo(x + w * 0.92, y + hgt, x + w, y);
       ctx.closePath();
       ctx.fill();
       // 湿润高光
-      ctx.globalAlpha = 0.5 * depth;
-      ctx.fillStyle = "rgba(255,255,255,.9)";
+      ctx.globalAlpha = 0.45 * depth;
+      ctx.fillStyle = "rgba(255,255,255,.95)";
       ctx.beginPath();
-      ctx.ellipse(x - w * 0.32, y + hgt * 0.28, w * 0.22, hgt * 0.16, -0.4, 0, Math.PI * 2);
+      ctx.ellipse(x - w * 0.3, y + hgt * 0.3, w * 0.2, hgt * 0.14, -0.4, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
