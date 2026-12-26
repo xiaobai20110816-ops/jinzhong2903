@@ -1,3 +1,19 @@
 # Trae 本地工具产物（不参与部署）
 .trae/
 .trae-html-share-packages/
+
+# 本地接口说明书与带密钥的客户端（绝不能部署）
+api-doc.html
+api-doc.md
+api-client.local.js
+*.local.js
+
+# 桌面版依赖与打包产物
+desktop-electron-backup/node_modules/
+desktop-electron-backup/dist/
+desktop-electron-backup/build.log
+desktop-native/sdk/
+desktop-native/app/
+desktop-native/out/
+desktop-native/demo/bin/
+desktop-native/lib/
