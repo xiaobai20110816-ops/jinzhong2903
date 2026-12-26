@@ -63,7 +63,7 @@
   .sub small{display:block;margin-top:5px;font-size:11px;letter-spacing:.24em;color:#8f7fa5}
 
   /* ---------- 倒计时 ---------- */
-  .count{margin:22px 0 0;display:flex;gap:10px;justify-content:center;width:100%}
+  .count{margin:16px 0 0;display:flex;gap:10px;justify-content:center;width:100%}
   .unit{position:relative;flex:0 1 78px;padding:11px 6px 9px;border-radius:14px;text-align:center;
     background:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.012));
     border:1px solid rgba(255,255,255,.075);
@@ -77,7 +77,7 @@
     letter-spacing:.14em;color:var(--gold-soft);text-shadow:0 0 30px rgba(233,196,122,.35)}
 
   /* ---------- 蛋糕 ---------- */
-  .cake-wrap{position:relative;width:100%;margin:18px 0 0;display:flex;flex-direction:column;
+  .cake-wrap{position:relative;width:100%;margin:10px 0 0;display:flex;flex-direction:column;
     align-items:center;perspective:1200px}
   #cake{display:block;width:100%;max-width:520px;height:clamp(300px,44vh,380px);
     touch-action:none;cursor:grab;filter:drop-shadow(0 34px 46px rgba(0,0,0,.45))}
@@ -111,7 +111,7 @@
 
   /* ---------- 弹幕 ---------- */
   .band{position:relative;width:100%;max-width:760px;height:clamp(108px,17vh,146px);
-    margin-top:20px;overflow:hidden;transition:opacity .25s;
+    margin-top:14px;overflow:hidden;transition:opacity .25s;
     -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 7%,#000 93%,transparent 100%);
     mask-image:linear-gradient(90deg,transparent 0,#000 7%,#000 93%,transparent 100%)}
   .band.flash{opacity:0}
@@ -387,7 +387,7 @@
       sum += d.h;
       if (i > 0) ov += d.rx * 0.22 * 0.55;
     }
-    const need = Math.round(sum - ov + 116);
+    const need = Math.round(sum - ov + 104);
     cv.style.height = Math.max(228, need) + "px";
     sizeCake();
   }
