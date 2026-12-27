@@ -1,16 +1,18 @@
 /* ============================================================
    103 · 桌面数据（OptiDesk）
-   GET /api/desk-state   取自己这个组上次存的课表 / 布局 / 设置
+   GET /api/desk-state   取自己（或自己这个组）上次存的课表 / 布局 / 设置
    PUT /api/desk-state   覆盖保存
 
-   OptiDesk 只认用户组身份（c103_group）：数据存 desk_state_group，
-   全组共用一行；个人账号（c103_session）不再参与桌面数据的读写，
-   所以这里既不发也别认个人会话。
+   OptiDesk 可以用两种身份登录：
+   - 个人账号（c103_session）→ 数据存 desk_state，一个账号一行；
+   - 用户组（c103_group）    → 数据存 desk_state_group，全组共用一行。
+   个人身份优先，其次才是组身份。
+
    OptiDesk 打开时拉一次、退出时推一次；运行期间只改本地缓存文件，
-   所以这里不需要任何"实时"语义，一个组一行就够了。
+   所以这里不需要任何"实时"语义，一个身份一行就够了。
    ============================================================ */
 
-import { json, fail, notReady, ensureSchema, currentGroup } from "./_utils.js";
+import { json, fail, notReady, ensureSchema, currentUser, currentGroup } from "./_utils.js";
 
 /* 单块数据的上限：课表也就二十几 KB，256 KB 足够，防止被塞垃圾 */
 const MAX_FIELD = 256 * 1024;
@@ -33,34 +35,40 @@ function textOf(value) {
   return text;
 }
 
-/* 只认组身份：没有 c103_group 就当没登录 */
-async function resolveGroup(request, env) {
+/* 认身份：个人账号在前，组身份在后；两个都没有就是没登录 */
+async function resolveIdentity(request, env) {
+  const me = await currentUser(request, env);
+  if (me) return { kind: "user", id: me.id, name: me.username || "" };
   const group = await currentGroup(request, env);
-  const name = group ? String(group.name || "").trim() : "";
-  return name || null;
+  if (group) return { kind: "group", id: group.name, name: group.name };
+  return null;
 }
+
+const TABLE_OF = { user: "desk_state", group: "desk_state_group" };
+const COL_OF = { user: "user_id", group: "group_name" };
 
 export async function onRequestGet({ request, env }) {
   if (!env.DB) return notReady("数据库");
   await ensureSchema(env.DB);
 
-  const name = await resolveGroup(request, env);
-  if (!name) return fail("请先用用户组登录", 401);
+  const who = await resolveIdentity(request, env);
+  if (!who) return fail("请先登录", 401);
+
+  const table = TABLE_OF[who.kind];
+  const col = COL_OF[who.kind];
 
   const row = await env.DB.prepare(
-    "SELECT settings, timetable, layout, updated_at FROM desk_state_group WHERE group_name = ?"
+    `SELECT settings, timetable, layout, updated_at FROM ${table} WHERE ${col} = ?`
   )
-    .bind(name)
+    .bind(who.id)
     .first()
     .catch(() => null);
 
-  const identity = { kind: "group", id: name, name: name };
-
-  if (!row) return json({ ok: true, identity: identity, state: null, updatedAt: 0 });
+  if (!row) return json({ ok: true, identity: who, state: null, updatedAt: 0 });
 
   return json({
     ok: true,
-    identity: identity,
+    identity: who,
     state: {
       settings: parseJSON(row.settings),
       timetable: parseJSON(row.timetable),
@@ -74,8 +82,8 @@ export async function onRequestPut({ request, env }) {
   if (!env.DB) return notReady("数据库");
   await ensureSchema(env.DB);
 
-  const name = await resolveGroup(request, env);
-  if (!name) return fail("请先用用户组登录", 401);
+  const who = await resolveIdentity(request, env);
+  if (!who) return fail("请先登录", 401);
 
   let payload;
   try {
@@ -98,21 +106,23 @@ export async function onRequestPut({ request, env }) {
     return fail("数据格式不对或太大了");
   }
 
+  const table = TABLE_OF[who.kind];
+  const col = COL_OF[who.kind];
   const now = Date.now();
   const client = String(request.headers.get("user-agent") || "").slice(0, 120);
 
   await env.DB.prepare(
-    `INSERT INTO desk_state_group (group_name, settings, timetable, layout, updated_at, client)
+    `INSERT INTO ${table} (${col}, settings, timetable, layout, updated_at, client)
      VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(group_name) DO UPDATE SET
-       settings = COALESCE(excluded.settings, desk_state_group.settings),
-       timetable = COALESCE(excluded.timetable, desk_state_group.timetable),
-       layout = COALESCE(excluded.layout, desk_state_group.layout),
+     ON CONFLICT(${col}) DO UPDATE SET
+       settings = COALESCE(excluded.settings, ${table}.settings),
+       timetable = COALESCE(excluded.timetable, ${table}.timetable),
+       layout = COALESCE(excluded.layout, ${table}.layout),
        updated_at = excluded.updated_at,
        client = excluded.client`
   )
-    .bind(name, settings, timetable, layout, now, client)
+    .bind(who.id, settings, timetable, layout, now, client)
     .run();
 
-  return json({ ok: true, identity: { kind: "group", id: name, name: name }, updatedAt: now });
+  return json({ ok: true, identity: who, updatedAt: now });
 }

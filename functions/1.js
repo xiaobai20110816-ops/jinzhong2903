@@ -290,7 +290,7 @@ a.ghost{background:#24314a;color:#cdd6e6}
 </style></head><body>
 <div class="card">
 <h1>安装包需要登录后下载</h1>
-<p>用完成实名的站内账号登录，或者用服主给的「用户组 + 组密码」登录。<br>OptiDesk 里只能用「用户组 + 组密码」登录和更新。</p>
+<p>用完成实名的站内账号登录，或者用服主给的「用户组 + 组密码」登录。<br>OptiDesk 里点更新时同样可以用这两种身份。</p>
 <a href="/account.html">去登录 / 实名</a>
 <a class="ghost" href="/1">用 /1 密码登录</a>
 </div></body></html>`, null, 403);
