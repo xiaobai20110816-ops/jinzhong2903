@@ -112,7 +112,7 @@ let schemaReady = null;
    每个新 isolate 里先查这一次轻量标记,对得上就直接返回,
    不用把十几条建表语句再重跑一遍 —— 冷启动时的数据库往返从十几次降到一次 */
 const SCHEMA_KEY = "schema_version";
-const SCHEMA_VERSION = "2026-12-12.4";
+const SCHEMA_VERSION = "2026-12-27.1";
 /* 版本号确认过之后,在边缘缓存里留个记号:
    这个 isolate 之后的所有请求,连那一次 D1 往返都省了 ——
    D1 是跨区域的单点,一次查询几百毫秒,能少一次是一次 */
@@ -776,6 +776,9 @@ export function ensureSchema(db) {
            )`
         )
         .run();
+      // v2 纯文本缓存整份（data\cache.ini）：settings/timetable/layout 三个 JSON 列留给旧版 Electron，
+      // 新版桌面端直接读写 cache_ini，课表 / 布局 / 显示 / 课前准备 / 天气全在里面，格式不转换。
+      await addColumn(db, "desk_state_group", "cache_ini", "TEXT");
 
       // 顺手做一次性的脏数据修复(settings 表已经建好,标记写在里面)
       await repairBrokenWall(db);
