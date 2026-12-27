@@ -748,22 +748,8 @@ export function ensureSchema(db) {
         )
         .run();
 
-      // ---- OptiDesk 桌面数据:一个账号一行,存课表 / 布局 / 设置的 JSON ----
-      // 桌面端打开时拉一次、退出时推一次,单行读写就够
-      await db
-        .prepare(
-          `CREATE TABLE IF NOT EXISTS desk_state (
-             user_id INTEGER PRIMARY KEY,
-             settings TEXT,
-             timetable TEXT,
-             layout TEXT,
-             updated_at INTEGER NOT NULL,
-             client TEXT
-           )`
-        )
-        .run();
-
       // ---- 组共享的桌面数据:一个用户组一行,组里所有人共用 ----
+      // (个人账号那套 desk_state 已废弃:OptiDesk 只认组身份)
       await db
         .prepare(
           `CREATE TABLE IF NOT EXISTS desk_state_group (
