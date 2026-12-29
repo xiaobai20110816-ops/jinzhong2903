@@ -11,6 +11,7 @@ import {
   getSettings,
   getTiffMeta,
   publicPhoto,
+  publicPano,
   fail,
   json,
 } from "./_lib.js";
@@ -39,7 +40,8 @@ export async function onRequestGet({ env }) {
           },
           photos: [],
           albums: [],
-          stats: { count: 0, bytes: 0 },
+          panos: [],
+          stats: { count: 0, bytes: 0, panoCount: 0 },
         },
         200,
         NO_STORE
@@ -82,6 +84,18 @@ export async function onRequestGet({ env }) {
         })
     );
 
+    // 360° 全景列表（含层级尺寸，前端据此按视野加载多分辨率瓦片）
+    let panos = [];
+    try {
+      const pr = await env.DB.prepare(
+        "SELECT id, name, caption, width, height, size, tile_size, index_json, uploader, created_at " +
+          "FROM share_panos WHERE hidden = 0 ORDER BY created_at DESC"
+      ).all();
+      panos = (pr.results || []).map(publicPano);
+    } catch (e) {
+      /* 老库尚未补建全景表 */
+    }
+
     return json(
       {
         ok: true,
@@ -93,7 +107,8 @@ export async function onRequestGet({ env }) {
         },
         photos,
         albums,
-        stats: { count: rows.length, bytes },
+        panos,
+        stats: { count: rows.length, bytes, panoCount: panos.length },
       },
       200,
       NO_STORE

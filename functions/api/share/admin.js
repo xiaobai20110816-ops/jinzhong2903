@@ -11,7 +11,7 @@
 import {
   ensureSchema,
   getSettings,
-  photoStats,
+  shareStats,
   authed,
   verifyPassword,
   sessionOf,
@@ -22,15 +22,19 @@ import {
   bucketUsage,
   extOfType,
   keysOf,
+  panoKeyOf,
   signUploads,
   objectExists,
   randomHex,
   publicPhoto,
+  publicPano,
+  cleanPanoIndex,
   cleanExif,
   putTiffMeta,
   deleteTiffMeta,
   MAX_TIFF,
   MAX_TIFF_SINGLE,
+  MAX_PANO,
   str,
   fail,
   json,
@@ -46,10 +50,10 @@ const HASH_RE = /^[a-f0-9]{64}$/i;
 const UPLOAD_KEY_RE =
   /^share\/[a-f0-9]{16,64}\/(orig\.(jpg|png|webp|arw|tif|tiff)|thumb\.jpg|preview\.jpg)$/i;
 const MPU_KEY_RE =
-  /^share\/[a-f0-9]{16,64}\/orig\.(jpg|jpeg|png|webp|arw|tif|tiff)$/i;
+  /^share\/[a-f0-9]{16,64}\/(orig\.(jpg|jpeg|png|webp|arw|tif|tiff)|pano\.pack)$/i;
 
 function quotaInfo(settings, stats, otherBytes) {
-  const share = Number(stats.bytes || 0);
+  const share = Number(stats.bytes || 0) + Number(stats.panoBytes || 0);
   const other = Math.max(0, Number(otherBytes || 0));
   const used = share + other;
   const quota = Number(settings.quota_bytes || DEFAULT_QUOTA);
@@ -67,6 +71,15 @@ function adminPhoto(row) {
     preview: p.preview + "&a=1",
     original: p.original + "&a=1",
     download: p.download + "&a=1",
+  };
+}
+
+function adminPano(row) {
+  const p = publicPano(row);
+  return {
+    ...p,
+    hidden: !!row.hidden,
+    cover: p.cover + "&a=1",
   };
 }
 
@@ -142,7 +155,7 @@ async function handle(request, env, body) {
     }
 
     const settings = await getSettings(env.DB);
-    const stats = await photoStats(env.DB);
+    const stats = await shareStats(env.DB);
     // 上传热路径不再列整个桶（上万个对象会吃 CPU），只按分享自身用量算
     const q = quotaInfo(settings, stats, 0);
     if (q.used + size > q.quota) {
@@ -244,9 +257,9 @@ async function handle(request, env, body) {
 
   if (action === "me" || action === "stats") {
     const settings = await getSettings(env.DB);
-    const stats = await photoStats(env.DB);
+    const stats = await shareStats(env.DB);
     const cfg = await b2Of(env);
-    const bucket = cfg ? await bucketUsage(cfg, stats.bytes, env) : null;
+    const bucket = cfg ? await bucketUsage(cfg, stats.bytes + stats.panoBytes, env) : null;
     return json({
       ok: true,
       authed: true,
@@ -261,12 +274,21 @@ async function handle(request, env, body) {
 
   if (action === "list") {
     const settings = await getSettings(env.DB);
-    const stats = await photoStats(env.DB);
+    const stats = await shareStats(env.DB);
     const cfg = await b2Of(env);
-    const bucket = cfg ? await bucketUsage(cfg, stats.bytes, env) : null;
+    const bucket = cfg ? await bucketUsage(cfg, stats.bytes + stats.panoBytes, env) : null;
     const { results } = await env.DB.prepare(
       "SELECT * FROM share_photos ORDER BY created_at DESC"
     ).all();
+    let panos = [];
+    try {
+      const pr = await env.DB.prepare(
+        "SELECT * FROM share_panos ORDER BY created_at DESC"
+      ).all();
+      panos = (pr.results || []).map(adminPano);
+    } catch (e) {
+      /* 老库尚未补建全景表 */
+    }
     return json({
       ok: true,
       settings,
@@ -275,6 +297,7 @@ async function handle(request, env, body) {
       quota: quotaInfo(settings, stats, bucket && bucket.other),
       b2Ready: !!cfg,
       photos: (results || []).map(adminPhoto),
+      panos,
     });
   }
 
@@ -303,7 +326,7 @@ async function handle(request, env, body) {
     }
 
     const settings = await getSettings(env.DB);
-    const stats = await photoStats(env.DB);
+    const stats = await shareStats(env.DB);
     // 上传热路径不列桶，按分享自身用量校验
     const q = quotaInfo(settings, stats, 0);
     if (q.used + size > q.quota) {
@@ -593,13 +616,210 @@ async function handle(request, env, body) {
     return json({ ok: true, deleted: rows.length, warnings });
   }
 
+  /* ---------------- 360° 全景：分片上传一个 pack（封面 + 多分辨率瓦片） ---------------- */
+
+  if (action === "pano-start") {
+    const cfg = await b2Of(env);
+    if (!cfg) return fail("B2 未配置", 503);
+
+    const size = Number(body.size || 0);
+    if (!(size > 0) || size > MAX_PANO) {
+      return fail("全景数据包需小于 " + Math.round(MAX_PANO / 1048576) + "MB", 413);
+    }
+
+    const hash = String(body.hash || "").toLowerCase();
+    if (hash) {
+      if (!HASH_RE.test(hash)) return fail("hash 格式不对");
+      const dup = await env.DB.prepare(
+        "SELECT * FROM share_panos WHERE hash = ? LIMIT 1"
+      )
+        .bind(hash)
+        .first();
+      if (dup) return json({ ok: true, duplicate: true, pano: adminPano(dup) });
+    }
+
+    const settings = await getSettings(env.DB);
+    const stats = await shareStats(env.DB);
+    // 上传热路径不列桶，按分享自身用量校验
+    const q = quotaInfo(settings, stats, 0);
+    if (q.used + size > q.quota) {
+      return fail(
+        "B2 余额不足：这张全景 " + fmtBytes(size) + "，分享剩余 " + fmtBytes(q.left) +
+          "。可删旧内容或在设置里提高额度",
+        413
+      );
+    }
+
+    const id = randomHex(16);
+    const key = panoKeyOf(id);
+    try {
+      const uploadId = await s3CreateMultipart(cfg, key);
+      return json({ ok: true, id, key, uploadId, partSize: 5 * 1024 * 1024 });
+    } catch (e) {
+      return fail("创建全景分片上传失败：" + (e && e.message ? e.message : e), 502);
+    }
+  }
+
+  if (action === "pano-finish") {
+    const cfg = await b2Of(env);
+    if (!cfg) return fail("B2 未配置", 503);
+
+    const id = String(body.id || "").toLowerCase();
+    if (!KEY_RE.test(id)) return fail("全景 id 不对");
+    const key = panoKeyOf(id);
+    if (String(body.key || "") !== key) return fail("上传 key 与全景 id 不匹配");
+    const uploadId = String(body.uploadId || "");
+    if (!uploadId) return fail("缺少 uploadId");
+
+    const parts = (Array.isArray(body.parts) ? body.parts : [])
+      .map((p) => ({
+        partNumber: parseInt(p && p.partNumber, 10),
+        etag: String((p && p.etag) || ""),
+      }))
+      .filter((p) => Number.isInteger(p.partNumber) && p.partNumber >= 1 && p.partNumber <= 10000 && p.etag);
+    if (!parts.length) return fail("缺少分片列表");
+
+    const size = Number(body.size || 0);
+    if (!(size > 0) || size > MAX_PANO) return fail("全景数据包大小不对", 413);
+    const width = parseInt(body.width, 10) || 0;
+    const height = parseInt(body.height, 10) || 0;
+    const tileSize = parseInt(body.tileSize, 10) || 0;
+    const checked = cleanPanoIndex(body.index, size, tileSize, width, height);
+    if (!checked.ok) return fail(checked.error, 400);
+    const indexJson = JSON.stringify(checked.index);
+    if (indexJson.length > 200000) return fail("瓦片索引过大", 400);
+
+    const name = str(body.name || "全景", 200).replace(/[\\\r\n\t]/g, " ").trim() || "全景";
+    const caption = str(body.caption || "", 200).trim();
+    const uploader = str(body.uploader || "", 40).replace(/[\r\n\t]/g, " ").trim();
+    let hash = String(body.hash || "").toLowerCase();
+    if (hash && !HASH_RE.test(hash)) return fail("hash 格式不对");
+    if (!hash) hash = "";
+
+    if (hash) {
+      const dup = await env.DB.prepare(
+        "SELECT * FROM share_panos WHERE hash = ? LIMIT 1"
+      )
+        .bind(hash)
+        .first();
+      if (dup) {
+        // 同 id 重试 finish 时别删自己的包
+        if (dup.id !== id) await s3Delete(cfg, key).catch(() => {});
+        return json({ ok: true, duplicate: true, pano: adminPano(dup) });
+      }
+    }
+
+    try {
+      await s3CompleteMultipart(cfg, key, uploadId, parts);
+    } catch (e) {
+      return fail("合并全景分片失败：" + (e && e.message ? e.message : e), 502);
+    }
+    // 给 B2 一点时间让合并结果对 HEAD 可见
+    await new Promise((r) => setTimeout(r, 600));
+
+    try {
+      await env.DB.prepare(
+        "INSERT INTO share_panos " +
+          "(id, name, caption, width, height, size, tile_size, index_json, hash, uploader, hidden, created_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)"
+      )
+        .bind(
+          id,
+          name,
+          caption,
+          width,
+          height,
+          size,
+          tileSize,
+          indexJson,
+          hash || null,
+          uploader,
+          Date.now()
+        )
+        .run();
+    } catch (e) {
+      if (hash) {
+        const dup = await env.DB.prepare(
+          "SELECT * FROM share_panos WHERE hash = ? LIMIT 1"
+        )
+          .bind(hash)
+          .first();
+        if (dup) {
+          if (dup.id !== id) await s3Delete(cfg, key).catch(() => {});
+          return json({ ok: true, duplicate: true, pano: adminPano(dup) });
+        }
+      }
+      await s3Delete(cfg, key).catch(() => {});
+      throw e;
+    }
+
+    const row = await env.DB.prepare("SELECT * FROM share_panos WHERE id = ?")
+      .bind(id)
+      .first();
+    if (!row) return fail("全景入库后读取失败，请刷新重试", 500);
+    return json({ ok: true, pano: adminPano(row) });
+  }
+
+  if (action === "pano-update") {
+    const id = String(body.id || "").toLowerCase();
+    if (!KEY_RE.test(id)) return fail("全景 id 不对");
+
+    const sets = [];
+    const params = [];
+    if (body.name !== undefined) {
+      sets.push("name = ?");
+      params.push(str(body.name, 200).replace(/[\\\r\n\t]/g, " ").trim() || "全景");
+    }
+    if (body.caption !== undefined) {
+      sets.push("caption = ?");
+      params.push(str(body.caption, 200).trim());
+    }
+    if (body.uploader !== undefined) {
+      sets.push("uploader = ?");
+      params.push(str(body.uploader, 40).replace(/[\r\n\t]/g, " ").trim());
+    }
+    if (body.hidden !== undefined) {
+      sets.push("hidden = ?");
+      params.push(body.hidden ? 1 : 0);
+    }
+    if (!sets.length) return fail("没有要改的字段");
+
+    params.push(id);
+    await env.DB.prepare("UPDATE share_panos SET " + sets.join(", ") + " WHERE id = ?")
+      .bind(...params)
+      .run();
+    return json({ ok: true });
+  }
+
+  if (action === "pano-delete") {
+    const id = String(body.id || "").toLowerCase();
+    if (!KEY_RE.test(id)) return fail("全景 id 不对");
+
+    const row = await env.DB.prepare("SELECT id FROM share_panos WHERE id = ?")
+      .bind(id)
+      .first();
+    if (!row) return fail("全景不存在", 404);
+
+    const cfg = await b2Of(env);
+    const warnings = [];
+    if (cfg) {
+      try {
+        await s3Delete(cfg, panoKeyOf(id));
+      } catch (e) {
+        warnings.push(e && e.message ? e.message : "删除 B2 数据包失败");
+      }
+    }
+    await env.DB.prepare("DELETE FROM share_panos WHERE id = ?").bind(id).run();
+    return json({ ok: true, deleted: 1, warnings });
+  }
+
   /* ---------------- 分享设置 ---------------- */
   if (action === "settings") {
     const cur = await getSettings(env.DB);
-    const stats = await photoStats(env.DB);
+    const stats = await shareStats(env.DB);
     const cfg = await b2Of(env);
-    const bucket = cfg ? await bucketUsage(cfg, stats.bytes, env) : null;
-    const usedTotal = stats.bytes + Number((bucket && bucket.other) || 0);
+    const bucket = cfg ? await bucketUsage(cfg, stats.bytes + stats.panoBytes, env) : null;
+    const usedTotal = stats.bytes + stats.panoBytes + Number((bucket && bucket.other) || 0);
 
     const title = body.title === undefined ? cur.title : str(body.title, 60).trim() || cur.title;
     const active = body.active === undefined ? (cur.active ? 1 : 0) : body.active ? 1 : 0;

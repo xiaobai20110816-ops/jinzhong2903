@@ -10,6 +10,7 @@
     settings: null,
     photos: [],
     albums: [],
+    panos: [],
     list: [],
     filter: "",
     format: "",
@@ -27,6 +28,9 @@
     topCount: $("#top-count"),
     closed: $("#closed"),
     closedSub: $("#closed-sub"),
+    panos: $("#panos"),
+    panosRow: $("#panos-row"),
+    panosCount: $("#panos-count"),
     gallery: $("#gallery"),
     loading: $("#loading"),
     formats: $("#formats"),
@@ -129,7 +133,9 @@
 
       state.photos = j.photos || [];
       state.albums = j.albums || [];
+      state.panos = j.panos || [];
       renderHeader(j);
+      renderPanos();
       renderFormats();
       renderAlbums();
       apply();
@@ -143,18 +149,82 @@
 
   function renderHeader(j) {
     const n = Number((j.stats && j.stats.count) || 0);
-    const bytes = Number((j.stats && j.stats.bytes) || 0);
+    let bytes = Number((j.stats && j.stats.bytes) || 0);
+    for (const p of state.panos) bytes += Number(p.size || 0);
     const end = fmtDate(state.settings.expires_at);
     const left = daysLeft(state.settings.expires_at);
-    const bits = [n + " 张照片", fmtBytes(bytes)];
+    const bits = [n + " 张照片"];
+    if (state.panos.length) bits.push(state.panos.length + " 张全景");
+    bits.push(fmtBytes(bytes));
     if (end) bits.push("开放至 " + end + (left != null ? "（剩 " + left + " 天）" : ""));
     else bits.push("长期开放");
     el.sub.textContent = bits.join(" · ");
-    el.topCount.textContent = n + " 张";
+    el.topCount.textContent = state.panos.length
+      ? n + " 张 · " + state.panos.length + " 全景"
+      : n + " 张";
+  }
+
+  /* 顶部全景板块：封面卡片 → 全屏 360° 查看 */
+  function renderPanos() {
+    const panos = state.panos || [];
+    if (!panos.length) {
+      el.panos.hidden = true;
+      el.panosRow.replaceChildren();
+      return;
+    }
+    el.panos.hidden = false;
+    el.panosCount.textContent = panos.length + " 张 · 拖动环视";
+    const frag = document.createDocumentFragment();
+    panos.forEach((p, i) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "pcard";
+      card.setAttribute("aria-label", (p.caption || p.name || "全景") + "，打开 360° 全景查看器");
+
+      const img = document.createElement("img");
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.src = p.cover;
+      img.alt = p.caption || p.name || "全景封面";
+      img.addEventListener("error", () => card.classList.add("no-cover"));
+
+      const badge = document.createElement("span");
+      badge.className = "pcard-badge";
+      badge.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><ellipse cx="12" cy="12" rx="8.5" ry="3.4"/></svg>360°';
+
+      const play = document.createElement("span");
+      play.className = "pcard-play";
+      play.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6L19 12z"/></svg>';
+
+      const text = document.createElement("span");
+      text.className = "pcard-text";
+      const nm = document.createElement("b");
+      nm.textContent = p.caption || p.name || "全景";
+      const meta = document.createElement("span");
+      const bits = [];
+      if (p.width && p.height) {
+        bits.push(p.width + "×" + p.height);
+        bits.push(fmtPixels(p.width * p.height));
+      }
+      if (p.uploader) bits.push("上传者 " + p.uploader);
+      meta.textContent = bits.join(" · ");
+      text.append(nm, meta);
+
+      card.append(img, badge, play, text);
+      card.addEventListener("click", () => openPano360(i));
+      frag.append(card);
+    });
+    el.panosRow.replaceChildren(frag);
+  }
+
+  function openPano360(i) {
+    if (window.C103Pano360) window.C103Pano360.open(state.panos, i);
   }
 
   function renderClosed(j) {
     el.closed.hidden = false;
+    el.panos.hidden = true;
     el.gallery.hidden = true;
     el.loading.hidden = true;
     el.topCount.textContent = "已结束";

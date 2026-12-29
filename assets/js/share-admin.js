@@ -25,6 +25,7 @@
     quota: null,
     bucket: null,
     photos: [],
+    panos: [],
     queue: [],
     selected: new Set(),
     running: false,
@@ -33,6 +34,8 @@
     seq: 0,
     tiffFile: null,
     tiffBusy: false,
+    panoFile: null,
+    panoBusy: false,
   };
 
   const el = {
@@ -77,6 +80,16 @@
     tiffBar: $("#tiff-bar"),
     tiffStatus: $("#tiff-status"),
     tiffNote: $("#tiff-note"),
+
+    panoDrop: $("#pano-drop"),
+    panoFile: $("#pano-file"),
+    panoCaption: $("#pano-caption"),
+    panoStart: $("#pano-start"),
+    panoName: $("#pano-name"),
+    panoBar: $("#pano-bar"),
+    panoStatus: $("#pano-status"),
+    panoList: $("#pano-list"),
+    panoEmpty: $("#pano-empty"),
 
     adminGrid: $("#admin-grid"),
     photosEmpty: $("#photos-empty"),
@@ -240,11 +253,15 @@
     let hint =
       "B2 额度 " + fmtBytes(q.quota) +
       " · 已用 " + (Number(q.percent) || 0) + "%" +
-      " · 照片 " + fmtBytes(q.share || 0);
+      " · 照片+全景 " + fmtBytes(q.share || 0);
     if (!bk) hint += " · 桶内其他占用未统计";
     else if (!bk.ok) hint += " · 列桶失败，暂只算照片";
     else hint += " · 其他占用 " + fmtBytes(q.other || 0) + "（含缩略图/预览图）";
     hint += " · 隐藏 " + (s.hidden || 0) + " 张";
+    if (s.panoCount) {
+      hint += " · 全景 " + s.panoCount + " 张（" + fmtBytes(s.panoBytes || 0) + "）";
+      if (s.panoHidden) hint += " 隐藏 " + s.panoHidden + " 张";
+    }
     if (bk && bk.ok && bk.truncated) hint += "（对象超 1 万个，只统计了前 1 万个）";
     el.statsHint.textContent = hint;
   }
@@ -307,8 +324,10 @@
       applyStats(j);
       if (resetForm) fillSettings(j.settings);
       state.photos = j.photos || [];
+      state.panos = j.panos || [];
       state.selected.clear();
       renderPhotos();
+      renderPanosAdmin();
     } catch (e) {
       if (e instanceof AuthError) showLogin();
       else toast(e.message || "读取失败", "err");
@@ -945,6 +964,265 @@
       xhr.onerror = () => reject(new Error("网络错误"));
       xhr.send(blob);
     });
+  }
+
+  /* ---------------------------------------------------------- 全景 360° */
+
+  function setPanoStatus(text, isErr) {
+    el.panoStatus.textContent = text || "";
+    el.panoStatus.hidden = !text;
+    el.panoStatus.style.color = isErr ? "#ff8f7a" : "var(--muted)";
+  }
+
+  function setPanoProgress(frac) {
+    el.panoBar.style.width = Math.max(0, Math.min(1, frac)) * 100 + "%";
+  }
+
+  function pickPano(file) {
+    if (!file) return;
+    const Builder = window.C103PanoBuilder;
+    const pre = Builder ? Builder.precheck(file) : { ok: true };
+    if (!pre.ok) {
+      state.panoFile = null;
+      el.panoName.textContent = "未选择文件";
+      setPanoStatus(pre.error, true);
+      return;
+    }
+    state.panoFile = file;
+    el.panoName.textContent = file.name + " · " + fmtBytes(file.size);
+    setPanoProgress(0);
+    setPanoStatus("");
+  }
+
+  el.panoFile.addEventListener("change", () => pickPano(el.panoFile.files[0]));
+  ["dragenter", "dragover"].forEach((ev) =>
+    el.panoDrop.addEventListener(ev, (e) => {
+      e.preventDefault();
+      el.panoDrop.classList.add("over");
+    })
+  );
+  ["dragleave", "drop"].forEach((ev) =>
+    el.panoDrop.addEventListener(ev, (e) => {
+      e.preventDefault();
+      el.panoDrop.classList.remove("over");
+    })
+  );
+  el.panoDrop.addEventListener("drop", (e) => {
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+      pickPano(e.dataTransfer.files[0]);
+    }
+  });
+  el.panoStart.addEventListener("click", () => {
+    uploadPano().catch(() => {});
+  });
+
+  async function uploadPano() {
+    const f = state.panoFile;
+    if (!f) return setPanoStatus("先选一张全景图", true);
+    if (state.panoBusy) return;
+    const Builder = window.C103PanoBuilder;
+    if (!Builder) return setPanoStatus("切片脚本没加载成功，请刷新页面重试", true);
+
+    state.panoBusy = true;
+    el.panoStart.disabled = true;
+    setPanoProgress(0.01);
+    setPanoStatus("计算校验…");
+
+    let started = null;
+    try {
+      const hash = await sha256(f);
+
+      setPanoStatus("解码全景图…");
+      const built = await Builder.build(f, (p) => {
+        if (p.phase === "cover") {
+          setPanoStatus("生成封面…");
+          setPanoProgress(0.04);
+        } else {
+          setPanoStatus("切片 " + p.done + " / " + p.total + "（共 " + p.levels + " 层分辨率）");
+          setPanoProgress(0.05 + 0.3 * (p.done / Math.max(1, p.total)));
+        }
+      });
+
+      setPanoStatus(
+        "申请上传…（" + built.width + "×" + built.height + "，" + built.tiles + " 块瓦片，" + fmtBytes(built.size) + "）"
+      );
+      setPanoProgress(0.36);
+      started = await api("pano-start", { name: f.name, size: built.size, hash });
+      if (started.duplicate) {
+        started = null;
+        setPanoProgress(1);
+        setPanoStatus("这张全景已经上传过了，已跳过", false);
+        await loadAll(false);
+        return;
+      }
+
+      const partSize = started.partSize || 5 * 1024 * 1024;
+      const total = Math.ceil(built.pack.size / partSize);
+      const parts = [];
+      for (let i = 0; i < total; i++) {
+        const partNumber = i + 1;
+        const blob = built.pack.slice(i * partSize, Math.min(built.pack.size, (i + 1) * partSize));
+        let lastErr = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const r = await putPart(started.key, started.uploadId, partNumber, blob, (loaded) => {
+              const done = i * partSize + loaded;
+              setPanoProgress(0.38 + 0.56 * Math.min(1, done / built.pack.size));
+            });
+            parts.push({ partNumber, etag: r.etag });
+            lastErr = null;
+            break;
+          } catch (e) {
+            lastErr = e;
+            await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+          }
+        }
+        if (lastErr) throw lastErr;
+        setPanoStatus("上传分片 " + partNumber + " / " + total);
+        setPanoProgress(0.38 + 0.56 * (partNumber / total));
+      }
+
+      setPanoStatus("合并分片并入库…");
+      setPanoProgress(0.96);
+      const j = await api("pano-finish", {
+        id: started.id,
+        key: started.key,
+        uploadId: started.uploadId,
+        parts,
+        size: built.size,
+        width: built.width,
+        height: built.height,
+        tileSize: built.tileSize,
+        index: built.index,
+        name: f.name,
+        caption: (el.panoCaption.value || "").trim(),
+        uploader: (el.uploader.value || "").trim(),
+        hash,
+      });
+      started = null;
+      setPanoProgress(1);
+      setPanoStatus(
+        "完成：" + j.pano.width + "×" + j.pano.height + "（" + fmtPixels(j.pano.width * j.pano.height) + "）· " +
+          j.pano.levels.length + " 层瓦片 · " + fmtBytes(j.pano.size),
+        false
+      );
+      state.panoFile = null;
+      el.panoFile.value = "";
+      el.panoName.textContent = "未选择文件";
+      el.panoCaption.value = "";
+      await loadAll(false);
+    } catch (e) {
+      setPanoProgress(0);
+      setPanoStatus(e.message || "上传失败", true);
+      if (started) {
+        api("mpu-abort", { key: started.key, uploadId: started.uploadId }).catch(() => {});
+      }
+    } finally {
+      state.panoBusy = false;
+      el.panoStart.disabled = false;
+    }
+  }
+
+  function renderPanosAdmin() {
+    const frag = document.createDocumentFragment();
+    for (const p of state.panos) frag.append(panoCard(p));
+    el.panoList.replaceChildren(frag);
+    el.panoEmpty.hidden = state.panos.length > 0;
+  }
+
+  function panoCard(p) {
+    const card = document.createElement("div");
+    card.className = "aphoto pano-card" + (p.hidden ? " hidden-photo" : "");
+
+    const wrap = document.createElement("div");
+    wrap.className = "thumb-wrap";
+    const img = document.createElement("img");
+    img.loading = "lazy";
+    img.src = p.cover;
+    img.alt = p.caption || p.name || "";
+    wrap.append(img);
+
+    const fmt = document.createElement("span");
+    fmt.className = "fmt";
+    fmt.textContent = "360°";
+    wrap.append(fmt);
+
+    if (p.hidden) {
+      const flag = document.createElement("span");
+      flag.className = "flag";
+      flag.textContent = "已隐藏";
+      wrap.append(flag);
+    }
+
+    const body = document.createElement("div");
+    body.className = "body";
+
+    const cap = document.createElement("input");
+    cap.value = p.caption || "";
+    cap.placeholder = "全景标题";
+    cap.maxLength = 200;
+    cap.addEventListener("change", () => updatePano(p.id, { caption: cap.value }));
+
+    const uploader = document.createElement("input");
+    uploader.value = p.uploader || "";
+    uploader.placeholder = "上传者";
+    uploader.maxLength = 40;
+    uploader.addEventListener("change", () => updatePano(p.id, { uploader: uploader.value }));
+
+    const meta = document.createElement("p");
+    meta.className = "aphoto-exif";
+    meta.textContent =
+      "全景 · " + p.width + "×" + p.height +
+      " · " + (p.levels ? p.levels.length : 0) + " 层瓦片 · " + fmtBytes(p.size);
+
+    const row = document.createElement("div");
+    row.className = "row";
+
+    const hide = document.createElement("button");
+    hide.type = "button";
+    hide.className = "btn ghost";
+    hide.textContent = p.hidden ? "取消隐藏" : "隐藏";
+    hide.addEventListener("click", async () => {
+      await updatePano(p.id, { hidden: !p.hidden });
+      await loadAll(false);
+    });
+
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn danger";
+    del.textContent = "删除";
+    del.addEventListener("click", async () => {
+      if (!confirm("删除这张全景？数据包会一起从 B2 删除，不可恢复。")) return;
+      await deletePano(p.id);
+    });
+
+    row.append(hide, del);
+    body.append(cap, uploader, meta, row);
+    card.append(wrap, body);
+    return card;
+  }
+
+  async function updatePano(id, patch) {
+    try {
+      await api("pano-update", { id, ...patch });
+      const p = state.panos.find((x) => x.id === id);
+      if (p && patch.caption !== undefined) p.caption = patch.caption;
+      if (p && patch.uploader !== undefined) p.uploader = patch.uploader;
+      if (p && patch.hidden !== undefined) p.hidden = !!patch.hidden;
+      toast("已更新");
+    } catch (e) {
+      toast(e.message || "更新失败", "err");
+    }
+  }
+
+  async function deletePano(id) {
+    try {
+      await api("pano-delete", { id });
+      toast("已删除全景");
+    } catch (e) {
+      toast(e.message || "删除失败", "err");
+    }
+    await loadAll(false);
   }
 
   /* ---------------------------------------------------------- 照片管理 */

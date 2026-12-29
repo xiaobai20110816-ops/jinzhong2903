@@ -962,3 +962,437 @@
   }
   .pano-btn { height: 32px; padding: 0 9px; font-size: 0.72rem; }
 }
+
+/* ---------------------------------------------------------- 360° 全景板块 */
+
+.share-panos { padding: 0 0 30px; }
+.panos-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.panos-kicker {
+  margin: 0 0 6px;
+  color: var(--gold);
+  font-family: var(--font-latin);
+  font-size: 0.62rem;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+}
+.panos-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+}
+.panos-count {
+  padding-bottom: 3px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.panos-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(280px, 40vw, 520px);
+  gap: 14px;
+  margin: 0 -2px;
+  padding: 2px 2px 10px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.pcard {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  background: #0b111c;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  scroll-snap-align: start;
+  box-shadow: var(--shadow);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease,
+    box-shadow 0.35s ease;
+}
+.pcard:hover {
+  transform: translateY(-3px);
+  border-color: var(--gold-line);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--gold-line);
+}
+.pcard img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pcard:hover img { transform: scale(1.05); }
+.pcard.no-cover {
+  background:
+    radial-gradient(circle at 50% 40%, rgba(240, 185, 11, 0.18), transparent 60%),
+    #0b111c;
+}
+.pcard.no-cover img { display: none; }
+.pcard::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(4, 7, 13, 0.08) 0%, transparent 38%, rgba(4, 7, 13, 0.78) 100%);
+  pointer-events: none;
+}
+.pcard-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px 5px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(6, 10, 18, 0.55);
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  color: var(--gold);
+  font-family: var(--font-latin);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.pcard-badge svg { width: 14px; height: 14px; }
+.pcard-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 2;
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(8, 12, 20, 0.42);
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  color: #fff;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.86);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  transition: opacity 0.28s ease, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.25s ease, color 0.25s ease;
+}
+.pcard-play svg { width: 22px; height: 22px; margin-left: 2px; }
+.pcard:hover .pcard-play,
+.pcard:focus-visible .pcard-play {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+.pcard:hover .pcard-play {
+  background: var(--gold);
+  border-color: transparent;
+  color: #17110a;
+}
+@media (hover: none) {
+  .pcard-play {
+    width: 46px;
+    height: 46px;
+    opacity: 0.92;
+    transform: translate(-50%, -50%) scale(0.86);
+  }
+}
+.pcard-text {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 13px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.pcard-text b {
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
+}
+.pcard-text span {
+  color: rgba(219, 227, 242, 0.82);
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------------------------------------------------------- 360° 全景查看器 */
+
+.p360 {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  background: #05080e;
+  color: #e8edf7;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+.p360.open { opacity: 1; }
+.p360 [hidden] { display: none !important; }
+.p360-stage {
+  position: absolute;
+  inset: 0;
+  background: #05080e;
+  overflow: hidden;
+}
+.p360-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  cursor: grab;
+  touch-action: none;
+}
+.p360-canvas.grabbing { cursor: grabbing; }
+
+.p360-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(4, 7, 13, 0.55), transparent);
+}
+.p360-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 15px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(8, 12, 20, 0.5);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  pointer-events: auto;
+}
+.p360-info b {
+  font-size: 0.9rem;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 46vw;
+}
+.p360-info span { color: #9aa6bb; font-size: 0.68rem; letter-spacing: 0.04em; }
+.p360-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  pointer-events: auto;
+}
+.p360-btn {
+  height: 38px;
+  min-width: 38px;
+  padding: 0 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(8, 12, 20, 0.5);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  color: #dbe3f2;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.p360-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: var(--gold-line);
+  color: #fff;
+}
+.p360-btn svg { width: 17px; height: 17px; }
+.p360-btn.close { width: 38px; padding: 0; }
+.p360-btn.active {
+  background: linear-gradient(135deg, var(--gold), var(--gold-2));
+  border-color: transparent;
+  color: #17110a;
+}
+.p360-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 4;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(8, 12, 20, 0.45);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: #fff;
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.p360-nav svg { width: 20px; height: 20px; }
+.p360-nav:hover { background: rgba(255, 255, 255, 0.16); border-color: var(--gold-line); }
+.p360-nav.prev { left: 16px; }
+.p360-nav.next { right: 16px; }
+.p360-zoom {
+  position: absolute;
+  right: 18px;
+  bottom: 20px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(8, 12, 20, 0.42);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+}
+.p360-zoom .p360-btn {
+  height: 32px;
+  min-width: 32px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  font-size: 0.74rem;
+}
+.p360-zoom .p360-btn:hover { background: rgba(255, 255, 255, 0.12); }
+.p360-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  z-index: 3;
+  transform: translateX(-50%);
+  padding: 7px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(8, 12, 20, 0.48);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: #c9d2e2;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.6s ease;
+}
+.p360-hint.hide { opacity: 0; }
+.p360-status {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 5;
+  transform: translate(-50%, -50%);
+  max-width: min(90vw, 560px);
+  padding: 14px 22px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 12, 20, 0.82);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: #dbe3f2;
+  font-size: 0.82rem;
+  line-height: 1.7;
+  text-align: center;
+  word-break: break-word;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+}
+.p360-status:not(.err)::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  vertical-align: -1px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  border-top-color: var(--gold);
+  animation: p360spin 0.8s linear infinite;
+}
+.p360-status.err { border-color: rgba(242, 72, 34, 0.5); color: #ffb3a3; }
+@keyframes p360spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ---------------------------------------------------------- 管理页 · 全景 */
+
+.pano-input {
+  height: 32px;
+  width: 210px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg0);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.76rem;
+  outline: none;
+}
+.pano-input:focus { border-color: var(--gold-line); }
+.pano-admin-grid { margin-top: 14px; }
+.aphoto.pano-card .thumb-wrap { background: #0b111c; }
+.aphoto.pano-card .thumb-wrap img { aspect-ratio: 2 / 1; object-fit: cover; }
+.aphoto.pano-card .fmt { color: #8fc2ff; }
+.aphoto.pano-card.hidden-photo img { opacity: 0.4; }
+
+@media (max-width: 720px) {
+  .panos-row { grid-auto-columns: min(82vw, 420px); }
+  .panos-head h2 { font-size: 1.12rem; }
+  .p360-top { padding: 10px 10px; gap: 8px; }
+  .p360-info { padding: 7px 12px; }
+  .p360-info b { max-width: 48vw; font-size: 0.82rem; }
+  .p360-btn { height: 34px; min-width: 34px; padding: 0 10px; font-size: 0.7rem; }
+  .p360-btn.close { width: 34px; }
+  .p360-nav { width: 38px; height: 38px; }
+  .p360-nav.prev { left: 8px; }
+  .p360-nav.next { right: 8px; }
+  .p360-zoom { right: 10px; bottom: 14px; }
+  .p360-hint { bottom: 66px; font-size: 0.66rem; }
+  .pano-input { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pcard, .pcard img, .pcard-play { transition: none; }
+  .p360-status:not(.err)::before { animation: none; }
+}

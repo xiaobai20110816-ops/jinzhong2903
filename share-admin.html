@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap"></noscript>
   <link rel="stylesheet" href="assets/css/base.css">
-  <link rel="stylesheet" href="assets/css/share.css?v=20261212f">
+  <link rel="stylesheet" href="assets/css/share.css?v=20261229a">
 </head>
 <body class="admin-page">
   <header class="admin-top">
@@ -150,6 +150,29 @@
 
       <section class="admin-card">
         <div class="admin-h">
+          <h2>全景 360°</h2>
+          <div class="right">
+            <span class="hint" style="margin:0">2:1 等距柱状 · 自动切多分辨率瓦片</span>
+          </div>
+        </div>
+        <div class="drop" id="pano-drop">
+          拖一张等距柱状全景图到这里，或 <label for="pano-file">选择文件</label>
+          <small>PTGui 导出：投影选「等距柱状 / Equirectangular」，比例 2:1，8-bit JPG / PNG / WebP；建议 8000×4000 ~ 16384×8192（最大约 18000×9000）。浏览器自动切成封面 + 多分辨率瓦片后分片上传，期间请保持页面打开</small>
+          <input id="pano-file" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+        </div>
+        <div class="upload-actions">
+          <input id="pano-caption" class="pano-input" type="text" maxlength="80" placeholder="全景标题（可选）">
+          <button class="btn pri sm" id="pano-start" type="button">切片并上传</button>
+          <span class="overall" id="pano-name">未选择文件</span>
+        </div>
+        <div class="qbar" style="margin-top:10px"><i id="pano-bar"></i></div>
+        <p class="hint" id="pano-status" hidden></p>
+        <div class="admin-grid pano-admin-grid" id="pano-list"></div>
+        <p class="hint" id="pano-empty" hidden>还没有全景，先在上面上传一张。</p>
+      </section>
+
+      <section class="admin-card">
+        <div class="admin-h">
           <h2>照片管理</h2>
           <div class="right">
             <button class="btn sm ghost" id="select-all" type="button">全选</button>
@@ -166,6 +189,7 @@
   <div class="notice" id="toast" hidden style="position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:300;margin:0;max-width:90vw"></div>
 
   <script src="assets/js/exif.js?v=20261212f"></script>
-  <script src="assets/js/share-admin.js?v=20261212k"></script>
+  <script src="assets/js/pano-builder.js?v=20261229a"></script>
+  <script src="assets/js/share-admin.js?v=20261229a"></script>
 </body>
 </html>

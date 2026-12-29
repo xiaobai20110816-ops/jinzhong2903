@@ -1,8 +1,9 @@
 /* ============================================================
    照片分享 · 共享工具
    ------------------------------------------------------------
-   - 数据表：share_photos（照片元数据）/ share_settings（分享设置）
+   - 数据表：share_photos（照片元数据）/ share_panos（360° 全景）/ share_settings（分享设置）
    - 图片存 B2：share/<id>/orig.*、thumb.jpg、preview.jpg
+   - 全景存 B2：share/<id>/pano.pack（封面 + 多分辨率瓦片按索引拼成一个包）
    - 管理端复用 /1 的 ADMIN_TOKEN + ADMIN_PASSWORD 权限模型
    - 公开页只读；到期或关闭后公开接口一律拒绝
 
@@ -18,6 +19,8 @@ export const MAX_ORIG = 70 * 1024 * 1024; // 单张照片上限 70MB
 export const MAX_ARW = 100 * 1024 * 1024; // 相机 RAW 原片更大，单独放宽到 100MB
 export const MAX_TIFF_SINGLE = 4900 * 1000 * 1000; // 直传 B2 的上限（5GB 单次 PUT）
 export const MAX_TIFF = 20 * 1024 * 1024 * 1024; // 分片上传上限 20GiB
+export const MAX_PANO = 300 * 1024 * 1024; // 全景数据包（封面 + 全部瓦片）上限 300MB
+export const MAX_PANO_TILES = 4000; // 单张全景最多瓦片数，防止索引撑爆 D1
 export const DEFAULT_DAYS = 30; // 默认开放 30 天
 export const KEY_PREFIX = "share/";
 export const TYPES = {
@@ -165,7 +168,31 @@ export async function authed(request, env) {
 /* ---------------------------------------------------------- 数据表 */
 
 let schemaPromise = null;
-const SCHEMA_KEY = "share_schema_v1";
+// v2：新增 share_panos（360° 全景）表；老库只建这张新表，不动已有数据
+const SCHEMA_KEY = "share_schema_v2";
+
+function panoTableStatements(db) {
+  return [
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS share_panos (
+         id TEXT PRIMARY KEY,
+         name TEXT NOT NULL,
+         caption TEXT NOT NULL DEFAULT '',
+         width INTEGER NOT NULL DEFAULT 0,
+         height INTEGER NOT NULL DEFAULT 0,
+         size INTEGER NOT NULL DEFAULT 0,
+         tile_size INTEGER NOT NULL DEFAULT 1024,
+         index_json TEXT NOT NULL,
+         hash TEXT,
+         uploader TEXT NOT NULL DEFAULT '',
+         hidden INTEGER NOT NULL DEFAULT 0,
+         created_at INTEGER NOT NULL
+       )`
+    ),
+    db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS share_panos_hash ON share_panos(hash)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS share_panos_created ON share_panos(created_at)"),
+  ];
+}
 
 export function ensureSchema(db, env) {
   if (!schemaPromise) {
@@ -179,10 +206,11 @@ export function ensureSchema(db, env) {
         }
       }
 
-      // 表已经存在时只做一次只读检查，绝不在请求路径里反复跑 DDL
+      // 表已经存在时只补建新增的全景表，绝不在请求路径里反复跑整段 DDL
       try {
         const row = await db.prepare("SELECT id FROM share_settings WHERE id = 1").first();
         if (row) {
+          await db.batch(panoTableStatements(db));
           if (env && env.STORY_KV) env.STORY_KV.put(SCHEMA_KEY, "1").catch(() => {});
           return;
         }
@@ -230,6 +258,7 @@ export function ensureSchema(db, env) {
              created_at INTEGER NOT NULL
            )`
         ),
+        ...panoTableStatements(db),
       ]);
       // 老表补列：EXIF 相机信息、上传者、JPG/ARW 分类
       const ADD_COLS = [
@@ -295,16 +324,38 @@ export async function getSettings(db) {
   };
 }
 
-export async function photoStats(db) {
+/* 照片 + 全景一起统计：bytes 只算照片，panoBytes 单独给，配额里两者相加 */
+export async function shareStats(db) {
   const r = await db
     .prepare(
       "SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS bytes, " +
         "COALESCE(SUM(CASE WHEN hidden = 1 THEN 1 ELSE 0 END), 0) AS hidden FROM share_photos"
     )
     .first();
-  const count = Number((r && r.count) || 0);
-  const bytes = Number((r && r.bytes) || 0);
-  return { count, bytes, hidden: Number((r && r.hidden) || 0) };
+  let panoCount = 0;
+  let panoBytes = 0;
+  let panoHidden = 0;
+  try {
+    const pr = await db
+      .prepare(
+        "SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS bytes, " +
+          "COALESCE(SUM(CASE WHEN hidden = 1 THEN 1 ELSE 0 END), 0) AS hidden FROM share_panos"
+      )
+      .first();
+    panoCount = Number((pr && pr.count) || 0);
+    panoBytes = Number((pr && pr.bytes) || 0);
+    panoHidden = Number((pr && pr.hidden) || 0);
+  } catch (e) {
+    /* 老库尚未补建全景表时按 0 算 */
+  }
+  return {
+    count: Number((r && r.count) || 0),
+    bytes: Number((r && r.bytes) || 0),
+    hidden: Number((r && r.hidden) || 0),
+    panoCount,
+    panoBytes,
+    panoHidden,
+  };
 }
 
 /* ---------------------------------------------------------- 图片 key */
@@ -364,6 +415,95 @@ export function publicPhoto(row) {
     original: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=orig",
     // 下载走 Function 流式转发，自己写 Content-Disposition，不依赖 B2 的响应头覆盖
     download: "/api/share/file?id=" + encodeURIComponent(row.id) + "&v=orig&dl=1",
+  };
+}
+
+/* ---------------------------------------------------------- 360° 全景 */
+
+export function panoKeyOf(id) {
+  return KEY_PREFIX + id + "/pano.pack";
+}
+
+export function parsePanoIndex(row) {
+  try {
+    const idx = JSON.parse(row && row.index_json ? row.index_json : "{}");
+    return idx && typeof idx === "object" ? idx : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+export function publicPano(row) {
+  const idx = parsePanoIndex(row);
+  const levels = ((idx && Array.isArray(idx.levels) && idx.levels) || []).map((l) => ({
+    w: Number(l.w) || 0,
+    h: Number(l.h) || 0,
+    cols: Number(l.cols) || 0,
+    rows: Number(l.rows) || 0,
+  }));
+  return {
+    id: row.id,
+    name: row.name,
+    caption: row.caption || "",
+    width: Number(row.width) || 0,
+    height: Number(row.height) || 0,
+    size: Number(row.size) || 0,
+    tileSize: Number(row.tile_size) || 1024,
+    levels,
+    uploader: String(row.uploader || ""),
+    created_at: Number(row.created_at) || 0,
+    cover: "/api/share/pano?id=" + encodeURIComponent(row.id) + "&v=cover",
+  };
+}
+
+/* 校验并规范化浏览器切好的瓦片索引：
+   { cover:[offset,length], levels:[{ w,h,cols,rows, tiles:[[offset,length],...] }] }
+   所有偏移都必须落在 pack 的字节范围内，最高层尺寸必须等于原图尺寸 */
+export function cleanPanoIndex(raw, size, tileSize, width, height) {
+  const bad = (msg) => ({ ok: false, error: msg });
+  if (!raw || typeof raw !== "object") return bad("缺少瓦片索引");
+  if (!Number.isInteger(tileSize) || tileSize < 64 || tileSize > 2048) return bad("瓦片尺寸不合法");
+  if (
+    !Number.isInteger(width) || !Number.isInteger(height) ||
+    width < 1 || height < 1 || width > 200000 || height > 200000
+  ) {
+    return bad("全景尺寸不合法");
+  }
+  const checkEntry = (e) =>
+    Array.isArray(e) && e.length === 2 &&
+    Number.isInteger(e[0]) && Number.isInteger(e[1]) &&
+    e[0] >= 0 && e[1] > 0 && e[0] + e[1] <= size;
+  if (!checkEntry(raw.cover)) return bad("封面索引不合法");
+  const src = Array.isArray(raw.levels) ? raw.levels : [];
+  if (!src.length || src.length > 12) return bad("分辨率层级数量不合法");
+  let tilesTotal = 0;
+  const levels = [];
+  for (const lv of src) {
+    if (!lv || typeof lv !== "object") return bad("层级数据不合法");
+    const w = Number(lv.w);
+    const h = Number(lv.h);
+    if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 200000 || h > 200000) {
+      return bad("层级尺寸不合法");
+    }
+    const cols = Math.ceil(w / tileSize);
+    const rows = Math.ceil(h / tileSize);
+    if (Number(lv.cols) !== cols || Number(lv.rows) !== rows) return bad("瓦片网格不合法");
+    const tiles = Array.isArray(lv.tiles) ? lv.tiles : [];
+    if (tiles.length !== cols * rows) return bad("瓦片数量不合法");
+    for (const t of tiles) {
+      if (!checkEntry(t)) return bad("瓦片索引不合法");
+    }
+    tilesTotal += tiles.length;
+    if (tilesTotal > MAX_PANO_TILES) return bad("瓦片数量过多");
+    levels.push({ w, h, cols, rows, tiles: tiles.map((t) => [t[0], t[1]]) });
+  }
+  const top = levels[levels.length - 1];
+  if (top.w !== width || top.h !== height) return bad("最高层尺寸与原图不一致");
+  return {
+    ok: true,
+    index: { cover: [raw.cover[0], raw.cover[1]], levels },
+    levels,
+    tiles: tilesTotal,
   };
 }
 

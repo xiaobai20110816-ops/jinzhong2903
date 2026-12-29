@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="https://font.sec.miui.com/font/css?family=MiSans:300,400,500,700,900:Chinese_Simplify,Latin&display=swap"></noscript>
   <link rel="stylesheet" href="assets/css/base.css">
-  <link rel="stylesheet" href="assets/css/share.css?v=20261212f">
+  <link rel="stylesheet" href="assets/css/share.css?v=20261229a">
 </head>
 <body class="share-page">
   <header class="share-top">
@@ -47,6 +47,18 @@
         <h2>本次分享已结束</h2>
         <p id="closed-sub">照片已停止对外展示。</p>
       </div>
+    </section>
+
+    <!-- 360° 全景：顶部独立板块，卡片点开进入沉浸式查看 -->
+    <section class="share-panos" id="panos" hidden>
+      <div class="panos-head">
+        <div>
+          <p class="panos-kicker">360° PANORAMA</p>
+          <h2>全景漫游</h2>
+        </div>
+        <span class="panos-count" id="panos-count"></span>
+      </div>
+      <div class="panos-row" id="panos-row"></div>
     </section>
 
     <section class="share-gallery" id="gallery" hidden>
@@ -128,6 +140,41 @@
     <div class="pano-status" id="pano-status" hidden></div>
   </div>
 
-  <script src="assets/js/share.js?v=20261212f"></script>
+  <!-- 360° 全景查看器（自研 WebGL，首次打开时才加载 three.js） -->
+  <div class="p360" id="p360" role="dialog" aria-modal="true" aria-label="360° 全景查看器" hidden>
+    <div class="p360-stage" id="p360-stage"></div>
+    <div class="p360-top">
+      <div class="p360-info">
+        <b id="p360-name">全景</b>
+        <span id="p360-meta"></span>
+      </div>
+      <div class="p360-actions">
+        <button class="p360-btn" id="p360-gyro" type="button" aria-pressed="false" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><ellipse cx="12" cy="12" rx="8.5" ry="3.6"/><path d="M12 3.5v17"/></svg>
+          <span>陀螺仪</span>
+        </button>
+        <button class="p360-btn" id="p360-full" type="button">全屏</button>
+        <button class="p360-btn close" id="p360-close" type="button" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg>
+        </button>
+      </div>
+    </div>
+    <button class="p360-nav prev" id="p360-prev" type="button" aria-label="上一个全景">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <button class="p360-nav next" id="p360-next" type="button" aria-label="下一个全景">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <div class="p360-zoom">
+      <button class="p360-btn" id="p360-zoom-in" type="button" aria-label="放大">＋</button>
+      <button class="p360-btn" id="p360-zoom-out" type="button" aria-label="缩小">−</button>
+      <button class="p360-btn" id="p360-reset" type="button" aria-label="复位视角">复位</button>
+    </div>
+    <div class="p360-hint" id="p360-hint">拖动环视 · 滚轮 / 双指缩放</div>
+    <div class="p360-status" id="p360-status" hidden></div>
+  </div>
+
+  <script src="assets/js/pano360.js?v=20261229a"></script>
+  <script src="assets/js/share.js?v=20261229a"></script>
 </body>
 </html>
