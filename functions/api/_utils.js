@@ -112,7 +112,7 @@ let schemaReady = null;
    每个新 isolate 里先查这一次轻量标记,对得上就直接返回,
    不用把十几条建表语句再重跑一遍 —— 冷启动时的数据库往返从十几次降到一次 */
 const SCHEMA_KEY = "schema_version";
-const SCHEMA_VERSION = "2026-12-27.1";
+const SCHEMA_VERSION = "2026-12-27.2";
 /* 版本号确认过之后,在边缘缓存里留个记号:
    这个 isolate 之后的所有请求,连那一次 D1 往返都省了 ——
    D1 是跨区域的单点,一次查询几百毫秒,能少一次是一次 */
@@ -779,6 +779,9 @@ export function ensureSchema(db) {
       // v2 纯文本缓存整份（data\cache.ini）：settings/timetable/layout 三个 JSON 列留给旧版 Electron，
       // 新版桌面端直接读写 cache_ini，课表 / 布局 / 显示 / 课前准备 / 天气全在里面，格式不转换。
       await addColumn(db, "desk_state_group", "cache_ini", "TEXT");
+      // 这台电脑可用的、远程可连接的 IPv6 地址（--init 时上报），空串表示当前没有
+      await addColumn(db, "desk_state_group", "ipv6", "TEXT");
+      await addColumn(db, "desk_state_group", "ipv6_updated_at", "INTEGER");
 
       // 顺手做一次性的脏数据修复(settings 表已经建好,标记写在里面)
       await repairBrokenWall(db);
@@ -1071,6 +1074,25 @@ export async function currentUser(request, env) {
       .catch(() => {});
   }
   return publicUser(row);
+}
+
+/* 用户组 managers 里登记了这个用户 ID 的组名列表。
+   user_group.managers 是 JSON 数组字符串（元素可能是数字或字符串 ID）。
+   教师端只认这张白名单：组密码登录不算，普通成员也不算。 */
+export async function managerGroupsOf(db, userId) {
+  if (!db || userId == null) return [];
+  const id = Number(userId);
+  if (!Number.isInteger(id) || id <= 0) return [];
+  const { results } = await db
+    .prepare("SELECT name, managers FROM user_group")
+    .all()
+    .catch(() => ({ results: [] }));
+  const out = [];
+  for (const row of results || []) {
+    const list = safeParse(row.managers);
+    if (list.some((v) => Number(v) === id)) out.push(String(row.name || ""));
+  }
+  return out;
 }
 
 /* ============================================================
